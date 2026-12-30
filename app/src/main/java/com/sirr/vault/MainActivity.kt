@@ -69,12 +69,16 @@ private fun SirrApp(store: VaultStore) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val guard = remember { context.getSharedPreferences("guard", Context.MODE_PRIVATE) }
+    val thumbs = remember { mutableMapOf<String, android.graphics.Bitmap>() }
+    // Remove plaintext left behind if the process died while drawing a thumbnail.
+    remember { File(context.cacheDir, "thumbs").deleteRecursively() }
     var pickerOpen by remember { mutableStateOf(false) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
         sessionPassword = null
         password = ""
+        thumbs.clear()
     }
 
     // Lock whenever the vault leaves the screen, except while the system file picker is open.
@@ -212,25 +216,7 @@ private fun SirrApp(store: VaultStore) {
                             else -> list
                         }
                     }
-                    if (files.isEmpty()) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("لا توجد ملفات")
-                        }
-                    } else {
-                        LazyColumn(Modifier.weight(1f)) {
-                            items(files, key = { it.name }) { file ->
-                                VaultFileRow(
-                                    file = file,
-                                    name = store.displayName(file),
-                                    onDelete = {
-                                        if (store.remove(file)) {
-                                            message = "تم حذف الملف"
-                                            refresh++
-                                        } else {
-                                            message = "تعذر حذف الملف"
-                                        }
-                                    },
-                                    onExport = {
+                    fun openFile(file: File) {
                                         try {
                                             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
                                             cleanupOldExports(context)
@@ -250,6 +236,31 @@ private fun SirrApp(store: VaultStore) {
                                             context.startActivity(Intent.createChooser(intent, "فتح الملف"))
                                         } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
                                     }
+                    if (files.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("لا توجد ملفات")
+                        }
+                    } else if (tab == 1) {
+                        ImageGrid(files, store, sessionPassword!!, thumbs, ::openFile, { file ->
+                            message = if (store.remove(file)) "تم حذف الملف" else "تعذر حذف الملف"
+                            thumbs.remove(file.name)
+                            refresh++
+                        }, Modifier.weight(1f))
+                    } else {
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(files, key = { it.name }) { file ->
+                                VaultFileRow(
+                                    file = file,
+                                    name = store.displayName(file),
+                                    onDelete = {
+                                        if (store.remove(file)) {
+                                            message = "تم حذف الملف"
+                                            refresh++
+                                        } else {
+                                            message = "تعذر حذف الملف"
+                                        }
+                                    },
+                                    onExport = { openFile(file) }
                                 )
                             }
                         }
