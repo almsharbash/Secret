@@ -1,0 +1,88 @@
+package com.sirr.vault
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import java.io.File
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun isVaultFile(name: String) =
+    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc"))
+
+/** The files are already encrypted, so they are stored without compression. */
+private fun backup(context: Context, uri: Uri) {
+    val files = File(context.filesDir, "private_vault").listFiles().orEmpty().filter { isVaultFile(it.name) }
+    ZipOutputStream(context.contentResolver.openOutputStream(uri)!!.buffered()).use { zip ->
+        zip.setLevel(Deflater.NO_COMPRESSION)
+        files.forEach { file ->
+            zip.putNextEntry(ZipEntry(file.name))
+            file.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+    }
+}
+
+/** Only into an empty vault, and nothing is kept unless the whole archive is read. */
+private fun restore(context: Context, uri: Uri) {
+    val root = File(context.filesDir, "private_vault")
+    check(!File(root, ".password-check").exists())
+    val staging = File(context.filesDir, "restore_tmp").apply { deleteRecursively(); mkdirs() }
+    try {
+        ZipInputStream(context.contentResolver.openInputStream(uri)!!.buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(isVaultFile(entry.name))
+                File(staging, entry.name).outputStream().use { zip.copyTo(it) }
+            }
+        }
+        require(File(staging, ".password-check").exists())
+        root.deleteRecursively()
+        check(staging.renameTo(root))
+    } finally {
+        staging.deleteRecursively()
+    }
+}
+
+/** Returns an action that asks where to save the backup (Drive, memory card...). */
+@Composable
+fun rememberBackup(context: Context, onPicker: (Boolean) -> Unit, onResult: (String) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        onPicker(false)
+        if (uri != null) scope.launch {
+            onResult("جارٍ إنشاء النسخة، لا تغلق التطبيق…")
+            val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri) }.isSuccess }
+            onResult(if (ok) "تم إنشاء النسخة. تأكد من اكتمال رفعها" else "فشل النسخ الاحتياطي")
+        }
+    }
+    return {
+        onPicker(true)
+        create.launch("tools-backup-${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())}.zip")
+    }
+}
+
+@Composable
+fun RestoreButton(context: Context, onResult: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            val ok = withContext(Dispatchers.IO) { runCatching { restore(context, uri) }.isSuccess }
+            busy = false
+            onResult(if (ok) "تمت الاستعادة، أدخل كلمة سر النسخة" else "ملف النسخة غير صالح")
+        }
+    }
+    OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
+        Text(if (busy) "جارٍ الاستعادة…" else "استعادة من نسخة احتياطية")
+    }
+}

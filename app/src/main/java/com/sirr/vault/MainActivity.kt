@@ -32,6 +32,13 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+    var lastInteraction = 0L
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        lastInteraction = System.currentTimeMillis()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // No screenshots and no vault preview in Recents.
@@ -73,12 +80,27 @@ private fun SirrApp(store: VaultStore) {
     // Remove plaintext left behind if the process died while drawing a thumbnail.
     remember { File(context.cacheDir, "thumbs").deleteRecursively() }
     var pickerOpen by remember { mutableStateOf(false) }
+    val keys = remember { KeyVault(context, store) }
+    var recoveryCode by remember { mutableStateOf("") }
+    var settings by remember { mutableStateOf(false) }
+    var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     fun lock() {
         sessionPassword?.fill('\u0000')
         sessionPassword = null
         password = ""
         thumbs.clear()
+        recoveryCode = ""
+        settings = false
+    }
+
+    // Lock after two minutes without a touch.
+    LaunchedEffect(sessionPassword) {
+        while (sessionPassword != null) {
+            kotlinx.coroutines.delay(5_000)
+            val idle = System.currentTimeMillis() - maxOf(lastTouch, (context as MainActivity).lastInteraction)
+            if (idle > 120_000 && !busy && !pickerOpen) lock()
+        }
     }
 
     // Lock whenever the vault leaves the screen, except while the system file picker is open.
@@ -118,69 +140,52 @@ private fun SirrApp(store: VaultStore) {
         }
     }
 
+    if (settings) sessionPassword?.let { key ->
+        SettingsDialog(keys, key, { recoveryCode = it; settings = false }) { settings = false }
+    }
+    if (recoveryCode.isNotEmpty()) AlertDialog(
+        onDismissRequest = {},
+        title = { Text("رمز الاسترداد") },
+        text = { Text("اكتبه على ورقة واحفظها، فلن يظهر مرة أخرى:\n\n$recoveryCode") },
+        confirmButton = { TextButton(onClick = { recoveryCode = "" }) { Text("حفظته") } }
+    )
+    val startBackup = rememberBackup(context, { pickerOpen = it }) { message = it }
     MaterialTheme(colorScheme = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
         background = androidx.compose.ui.graphics.Color(0xFF071426),
         surface = androidx.compose.ui.graphics.Color(0xFF10243D)
     )) {
         Scaffold(topBar = {
-            CenterAlignedTopAppBar(title = { Text("الأدوات") })
+            Column(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Yasser-ALhussen", style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary)
+                Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground)
+                Text("daraa.sh.s-2027@", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onBackground)
+            }
         }) { padding ->
             Column(
                 Modifier.fillMaxSize().padding(padding).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (sessionPassword == null) {
-                    Icon(Icons.Default.Lock, null, Modifier.size(52.dp).align(Alignment.CenterHorizontally))
-                    Text(
-                        if (store.hasPassword()) "أدخل كلمة المرور لفتح الخزنة" else "أنشئ كلمة مرور الخزنة",
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    OutlinedTextField(
-                        value = password, onValueChange = { password = it },
-                        label = { Text("كلمة المرور") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Button(
-                        onClick = unlock@{
-                            val wait = (guard.getLong("until", 0) - System.currentTimeMillis()) / 1000
-                            if (wait > 0) { message = "انتظر $wait ثانية"; return@unlock }
-                            if (!store.hasPassword() && password.length < 8) {
-                                message = "الرمز أو كلمة السر 8 خانات على الأقل"
-                                return@unlock
-                            }
-                            val chars = password.toCharArray()
-                            try {
-                                if (store.hasPassword()) {
-                                    if (store.verifyPassword(chars.copyOf())) {
-                                        guard.edit().clear().apply()
-                                        sessionPassword = chars
-                                        message = "تم فتح الخزنة"
-                                    } else {
-                                        chars.fill('\u0000')
-                                        val fails = guard.getInt("fails", 0) + 1
-                                        val until = if (fails >= 5) System.currentTimeMillis() + 30_000L * (fails - 4) else 0L
-                                        guard.edit().putInt("fails", fails).putLong("until", until).apply()
-                                        message = "كلمة المرور غير صحيحة"
-                                    }
-                                } else {
-                                    store.setPassword(chars.copyOf())
-                                    sessionPassword = chars
-                                    message = "تم إنشاء الخزنة"
-                                }
-                            } catch (e: Exception) {
-                                chars.fill('\u0000')
-                                message = e.message ?: "تعذر إنشاء كلمة المرور"
-                            } finally {
-                                password = ""
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (store.hasPassword()) "فتح الخزنة" else "إنشاء الخزنة") }
-                    Text("تشفير محلي • لا يتطلب اتصالاً بالإنترنت", style = MaterialTheme.typography.bodySmall)
+                    AuthScreen(context, store, keys) { key ->
+                        sessionPassword = key
+                        message = ""
+                        lastTouch = System.currentTimeMillis()
+                        if (!File(context.filesDir, "private_vault/key.rc").exists()) {
+                            recoveryCode = keys.newRecoveryCode(key)
+                        }
+                    }
                 } else {
+                    Row {
+                        TextButton(onClick = { settings = true }) { Text("كلمة السر والاسترداد") }
+                        TextButton(onClick = startBackup, enabled = !busy) { Text("نسخ احتياطي") }
+                    }
                     Button(
                         onClick = {
                             pickerOpen = true
