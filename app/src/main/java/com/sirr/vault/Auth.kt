@@ -144,7 +144,7 @@ fun AuthScreen(context: Context, store: VaultStore, keys: KeyVault, onUnlocked: 
                             isNew -> keys.create(chars)
                             forgot -> keys.recover(code)?.also { keys.setPassword(it, chars) }
                             else -> keys.unlock(chars)
-                        }
+                        }?.also { unpackBackup(context, it) }
                     }
                 }
                 chars.fill('\u0000')

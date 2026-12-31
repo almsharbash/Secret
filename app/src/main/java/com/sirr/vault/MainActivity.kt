@@ -152,7 +152,7 @@ private fun SirrApp(store: VaultStore) {
         text = { Text("اكتبه على ورقة واحفظها، فلن يظهر مرة أخرى:\n\n$recoveryCode") },
         confirmButton = { TextButton(onClick = { recoveryCode = "" }) { Text("حفظته") } }
     )
-    val startBackup = rememberBackup(context, { pickerOpen = it }) { message = it }
+    val startBackup = rememberBackup(context, { sessionPassword }, { pickerOpen = it }) { message = it }
     MaterialTheme(colorScheme = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
         background = androidx.compose.ui.graphics.Color(0xFF071426),

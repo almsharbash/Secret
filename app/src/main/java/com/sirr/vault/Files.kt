@@ -33,6 +33,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 private val pictures = setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
+private val media = setOf("mp4", "mkv", "mov", "3gp", "webm", "mp3", "m4a", "wav", "ogg", "opus", "aac")
 private fun extension(name: String) = name.substringAfterLast('.', "").lowercase()
 private fun mime(name: String) =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(name)) ?: "application/octet-stream"
@@ -77,6 +78,8 @@ fun FilesView(
     var deleting by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<File?>(null) }
+    var playing by remember { mutableStateOf<File?>(null) }
+    fun touched() { (context as? MainActivity)?.lastInteraction = System.currentTimeMillis() }
     val names = folders.values.distinct().sorted()
     val shown = files.filter { folder.isEmpty() || folders[it.name] == folder }
 
@@ -95,6 +98,10 @@ fun FilesView(
     fun open(file: File) {
         if (extension(store.displayName(file)) in pictures) { viewing = file; return }
         val copy = key.copyOf()
+        if (extension(store.displayName(file)) in media) {
+            background { playing = decrypt(context, store, file, copy) }
+            return
+        }
         background {
             val out = decrypt(context, store, file, copy)
             val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".provider", out)
@@ -172,6 +179,7 @@ fun FilesView(
             Surface(Modifier.fillMaxSize()) {
                 val all = shown.filter { extension(store.displayName(it)) in pictures }
                 val pager = rememberPagerState(initialPage = all.indexOf(file).coerceAtLeast(0)) { all.size }
+                LaunchedEffect(pager.currentPage) { touched() }
                 Column {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { all[it].name }) { page ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -187,6 +195,14 @@ fun FilesView(
                     }
                 }
             }
+        }
+    }
+
+    playing?.let { plain ->
+        Player(plain, onStart = { onBusy(true) }, onClose = { playing = null }) {
+            plain.delete()
+            touched()
+            onBusy(false)
         }
     }
 
@@ -230,4 +246,48 @@ fun FilesView(
         },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("إلغاء") } }
     )
+}
+
+/** Plays a temporary decrypted copy inside the vault; the copy is removed on close or lock. */
+@Composable
+private fun Player(file: File, onStart: () -> Unit, onClose: () -> Unit, onGone: () -> Unit) {
+    var video by remember { mutableStateOf<android.widget.VideoView?>(null) }
+    var position by remember { mutableFloatStateOf(0f) }
+    var length by remember { mutableFloatStateOf(1f) }
+    var playing by remember { mutableStateOf(true) }
+    DisposableEffect(file) {
+        onStart()
+        onDispose(onGone)
+    }
+    LaunchedEffect(video) {
+        while (true) {
+            video?.let { position = it.currentPosition.toFloat(); length = it.duration.coerceAtLeast(1).toFloat() }
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.navigationBarsPadding()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    androidx.compose.ui.viewinterop.AndroidView(factory = { c ->
+                        android.widget.VideoView(c).apply {
+                            keepScreenOn = true
+                            setVideoPath(file.path)
+                            setOnPreparedListener { start() }
+                            setOnCompletionListener { playing = false }
+                            video = this
+                        }
+                    })
+                }
+                Slider(position.coerceIn(0f, length), { position = it; video?.seekTo(it.toInt()) }, valueRange = 0f..length)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = {
+                        video?.let { if (it.isPlaying) it.pause() else it.start() }
+                        playing = !playing
+                    }) { Text(if (playing) "إيقاف مؤقت" else "تشغيل") }
+                    TextButton(onClick = onClose) { Text("إغلاق") }
+                }
+            }
+        }
+    }
 }

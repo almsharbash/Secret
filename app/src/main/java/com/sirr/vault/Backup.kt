@@ -16,18 +16,56 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun isVaultFile(name: String) =
-    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt"))
+    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt", "data.enc"))
 
-/** The files are already encrypted, so they are stored without compression. */
-private fun backup(context: Context, uri: Uri) {
-    val files = File(context.filesDir, "private_vault").listFiles().orEmpty().filter { isVaultFile(it.name) }
-    ZipOutputStream(context.contentResolver.openOutputStream(uri)!!.buffered()).use { zip ->
+private val keyFiles = setOf(".password-check", "key.pw", "key.rc")
+
+private fun zipFiles(out: java.io.OutputStream, files: List<File>) {
+    ZipOutputStream(out.buffered()).use { zip ->
         zip.setLevel(Deflater.NO_COMPRESSION)
         files.forEach { file ->
             zip.putNextEntry(ZipEntry(file.name))
             file.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
         }
+    }
+}
+
+/** Everything except the key files goes into one encrypted entry, so no file name is readable. */
+private fun backup(context: Context, uri: Uri, key: CharArray) {
+    val (keys, rest) = File(context.filesDir, "private_vault").listFiles().orEmpty()
+        .filter { isVaultFile(it.name) }.partition { it.name in keyFiles }
+    val plain = File(context.cacheDir, "backup-inner.tmp")
+    val sealed = File(context.cacheDir, "data.enc")
+    try {
+        zipFiles(plain.outputStream(), rest)
+        plain.inputStream().use { VaultCrypto.saveEncrypted(it, sealed, key) }
+        zipFiles(context.contentResolver.openOutputStream(uri)!!, keys + sealed)
+    } finally {
+        plain.delete()
+        sealed.delete()
+        key.fill('\u0000')
+    }
+}
+
+/** Opens a restored backup once the password or recovery code has produced the key. */
+fun unpackBackup(context: Context, key: CharArray) {
+    val root = File(context.filesDir, "private_vault")
+    val sealed = File(root, "data.enc")
+    if (!sealed.exists()) return
+    val plain = File(context.cacheDir, "unpack-${System.nanoTime()}.tmp")
+    try {
+        VaultCrypto.decryptToFile(sealed, plain, key.copyOf())
+        ZipInputStream(plain.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(isVaultFile(entry.name) && entry.name !in keyFiles)
+                File(root, entry.name).outputStream().use { zip.copyTo(it) }
+            }
+        }
+        sealed.delete()
+    } finally {
+        plain.delete()
     }
 }
 
@@ -54,13 +92,14 @@ private fun restore(context: Context, uri: Uri) {
 
 /** Returns an action that asks where to save the backup (Drive, memory card...). */
 @Composable
-fun rememberBackup(context: Context, onPicker: (Boolean) -> Unit, onResult: (String) -> Unit): () -> Unit {
+fun rememberBackup(context: Context, key: () -> CharArray?, onPicker: (Boolean) -> Unit, onResult: (String) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         onPicker(false)
-        if (uri != null) scope.launch {
+        val copy = key()?.copyOf()
+        if (uri != null && copy != null) scope.launch {
             onResult("جارٍ إنشاء النسخة، لا تغلق التطبيق…")
-            val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri, copy) }.isSuccess }
             if (ok) context.getSharedPreferences("backup", 0).edit().putLong("last", System.currentTimeMillis()).apply()
             onResult(if (ok) "تم إنشاء النسخة. تأكد من اكتمال رفعها" else "فشل النسخ الاحتياطي")
         }
