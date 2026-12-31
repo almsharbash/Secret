@@ -198,26 +198,6 @@ private fun SirrApp(store: VaultStore) {
                             else -> list
                         }
                     }
-                    fun openFile(file: File) {
-                                        try {
-                                            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                            cleanupOldExports(context)
-                                            val out = File(
-                                                exportDir,
-                                                "${UUID.randomUUID()}_${store.displayName(file)}"
-                                            )
-                                            store.exportToFile(file, out, sessionPassword!!.copyOf())
-                                            val uri = androidx.core.content.FileProvider.getUriForFile(
-                                                context, context.packageName + ".provider", out
-                                            )
-                                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(uri, android.webkit.MimeTypeMap.getSingleton()
-                                                    .getMimeTypeFromExtension(out.extension.lowercase()) ?: "*/*")
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            }
-                                            context.startActivity(Intent.createChooser(intent, "فتح الملف"))
-                                        } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
-                                    }
                     val inList = browsing || query.isNotEmpty()
                     androidx.activity.compose.BackHandler(inList) { browsing = false; query = "" }
                     if (inList) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,35 +210,12 @@ private fun SirrApp(store: VaultStore) {
                     }
                     if (!inList) {
                         HomeCards(all, store, { tab = it; browsing = true }, Modifier.weight(1f))
-                    } else if (files.isEmpty()) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text("لا توجد ملفات")
-                        }
-                    } else if (tab == 1) {
-                        ImageGrid(files, store, sessionPassword!!, thumbs, ::openFile, { file ->
-                            message = if (store.remove(file)) "تم حذف الملف" else "تعذر حذف الملف"
-                            thumbs.remove(file.name)
-                            refresh++
-                        }, Modifier.weight(1f))
                     } else {
-                        LazyColumn(Modifier.weight(1f)) {
-                            items(files, key = { it.name }) { file ->
-                                VaultFileRow(
-                                    file = file,
-                                    name = store.displayName(file),
-                                    onDelete = {
-                                        if (store.remove(file)) {
-                                            message = "تم حذف الملف"
-                                            refresh++
-                                        } else {
-                                            message = "تعذر حذف الملف"
-                                        }
-                                    },
-                                    onExport = { openFile(file) }
-                                )
-                            }
-                        }
+                        FilesView(files, store, sessionPassword!!, tab == 1, thumbs, { busy = it }, { pickerOpen = it },
+                            { message = it }, { refresh++ }, Modifier.weight(1f))
                     }
+                    if (!inList) Text(lastBackupText(context), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground)
                     OutlinedTextField(query, { query = it }, placeholder = { Text("البحث في الملفات…") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth())

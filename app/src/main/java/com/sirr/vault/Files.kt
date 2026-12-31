@@ -1,0 +1,229 @@
+package com.sirr.vault
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.provider.DocumentsContract
+import android.text.format.Formatter
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+private val pictures = setOf("jpg", "jpeg", "png", "gif", "webp", "heic")
+private fun extension(name: String) = name.substringAfterLast('.', "").lowercase()
+private fun mime(name: String) =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(name)) ?: "application/octet-stream"
+
+/** Folder of each file, kept beside the vault so backups include it. */
+private fun folderFile(context: Context) = File(context.filesDir, "private_vault/folders.txt")
+private fun readFolders(context: Context): Map<String, String> =
+    folderFile(context).takeIf { it.exists() }?.readLines().orEmpty()
+        .mapNotNull { line -> line.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+
+private fun decrypt(context: Context, store: VaultStore, file: File, key: CharArray): File {
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val out = File(dir, "${UUID.randomUUID()}_${store.displayName(file)}")
+    store.exportToFile(file, out, key.copyOf())
+    return out
+}
+
+@Composable
+private fun picture(store: VaultStore, file: File, key: CharArray, size: Int, cache: MutableMap<String, Bitmap>?): Bitmap? {
+    val context = LocalContext.current
+    val bitmap by produceState(cache?.get(file.name), file.name) {
+        value = cache?.get(file.name) ?: decodeLock.withLock {
+            withContext(Dispatchers.IO) { thumbnail(context, store, file, key.copyOf(), size) }
+        }?.also { cache?.put(file.name, it) }
+    }
+    return bitmap
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FilesView(
+    files: List<File>, store: VaultStore, key: CharArray, grid: Boolean,
+    thumbs: MutableMap<String, Bitmap>, onBusy: (Boolean) -> Unit, onPicker: (Boolean) -> Unit,
+    onMessage: (String) -> Unit, onChanged: () -> Unit, modifier: Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(setOf<File>()) }
+    var folders by remember { mutableStateOf(readFolders(context)) }
+    var folder by remember { mutableStateOf("") }
+    var moving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<File?>(null) }
+    val names = folders.values.distinct().sorted()
+    val shown = files.filter { folder.isEmpty() || folders[it.name] == folder }
+
+    /** Runs slow decryption off the screen thread, with a progress bar. */
+    fun background(block: () -> Unit) {
+        working = true
+        onBusy(true)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching(block) }
+            result.onFailure { onMessage("تعذرت العملية: ${it.message}") }
+            working = false
+            onBusy(false)
+        }
+    }
+
+    fun open(file: File) {
+        if (extension(store.displayName(file)) in pictures) { viewing = file; return }
+        val copy = key.copyOf()
+        background {
+            val out = decrypt(context, store, file, copy)
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".provider", out)
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(out.name))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(view, "فتح الملف").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        onPicker(false)
+        if (tree == null) return@rememberLauncherForActivityResult
+        val chosen = selected.toList()
+        val copy = key.copyOf()
+        background {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            chosen.forEach { file ->
+                val plain = decrypt(context, store, file, copy)
+                try {
+                    val name = store.displayName(file)
+                    val target = DocumentsContract.createDocument(context.contentResolver, parent, mime(name), name)!!
+                    context.contentResolver.openOutputStream(target)!!.use { out -> plain.inputStream().use { it.copyTo(out) } }
+                } finally {
+                    plain.delete()
+                }
+            }
+            onMessage("تم إخراج ${chosen.size} ملف")
+        }
+        selected = emptySet()
+    }
+
+    fun tap(file: File) {
+        if (selected.isEmpty()) open(file) else selected = if (file in selected) selected - file else selected + file
+    }
+
+    Column(modifier) {
+        if (names.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (listOf("") + names).forEach {
+                FilterChip(selected = folder == it, onClick = { folder = it; selected = emptySet() },
+                    label = { Text(it.ifEmpty { "كل المجلدات" }) })
+            }
+        }
+        if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (selected.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton(onClick = { selected = shown.toSet() }) { Text("الكل (${selected.size})") }
+            TextButton(onClick = { moving = true }) { Text("مجلد") }
+            TextButton(onClick = { onPicker(true); export.launch(null) }, enabled = !working) { Text("إخراج") }
+            TextButton(onClick = { deleting = true }, enabled = !working) { Text("حذف") }
+            TextButton(onClick = { selected = emptySet() }) { Text("إلغاء") }
+        }
+        if (shown.isEmpty()) Text("لا توجد ملفات", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onBackground)
+        LazyVerticalGrid(GridCells.Fixed(if (grid) 3 else 1), Modifier.weight(1f)) {
+            items(shown, key = { it.name }) { file ->
+                val name = store.displayName(file)
+                val press = Modifier.combinedClickable(onClick = { tap(file) }, onLongClick = { selected = selected + file })
+                if (grid) {
+                    Box(Modifier.padding(2.dp).aspectRatio(1f).then(press), contentAlignment = Alignment.Center) {
+                        val bitmap = picture(store, file, key, 512, thumbs)
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Default.Image, name)
+                        if (file in selected) Icon(Icons.Default.CheckCircle, "محدد", Modifier.align(Alignment.TopEnd))
+                    }
+                } else ListItem(
+                    modifier = press,
+                    headlineContent = { Text(name) },
+                    supportingContent = { Text(Formatter.formatShortFileSize(context, file.length())) },
+                    leadingContent = { Icon(if (file in selected) Icons.Default.CheckCircle else Icons.Default.InsertDriveFile, null) }
+                )
+            }
+        }
+    }
+
+    viewing?.let { file ->
+        Dialog(onDismissRequest = { viewing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize()) {
+                Column {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val bitmap = picture(store, file, key, 2048, null)
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize())
+                        else CircularProgressIndicator()
+                    }
+                    val all = shown.filter { extension(store.displayName(it)) in pictures }
+                    val i = all.indexOf(file)
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(onClick = { viewing = all[i - 1] }, enabled = i > 0) { Text("السابق") }
+                        TextButton(onClick = { viewing = null }) { Text("إغلاق") }
+                        TextButton(onClick = { viewing = all[i + 1] }, enabled = i in 0 until all.lastIndex) { Text("التالي") }
+                    }
+                }
+            }
+        }
+    }
+
+    fun move(target: String) {
+        val clean = target.replace('\t', ' ').replace('\n', ' ').trim()
+        val updated = folders.toMutableMap()
+        selected.forEach { if (clean.isEmpty()) updated.remove(it.name) else updated[it.name] = clean }
+        folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        folders = updated
+        if (folder !in updated.values) folder = ""
+        selected = emptySet()
+        moving = false
+    }
+    if (moving) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { moving = false },
+            title = { Text("نقل إلى مجلد") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it }, label = { Text("اسم مجلد جديد") }, singleLine = true)
+                    names.forEach { TextButton(onClick = { move(it) }) { Text(it) } }
+                    TextButton(onClick = { move("") }) { Text("إخراج من المجلد") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text("نقل") } }
+        )
+    }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text("حذف ${selected.size} ملف نهائياً؟") },
+        confirmButton = {
+            TextButton(onClick = {
+                val failed = selected.count { !store.remove(it) }
+                selected.forEach { thumbs.remove(it.name) }
+                onMessage(if (failed == 0) "تم الحذف" else "تعذر حذف $failed")
+                selected = emptySet()
+                deleting = false
+                onChanged()
+            }) { Text("حذف") }
+        },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text("إلغاء") } }
+    )
+}

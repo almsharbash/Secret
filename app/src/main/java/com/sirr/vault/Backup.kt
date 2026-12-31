@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun isVaultFile(name: String) =
-    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc"))
+    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt"))
 
 /** The files are already encrypted, so they are stored without compression. */
 private fun backup(context: Context, uri: Uri) {
@@ -61,6 +61,7 @@ fun rememberBackup(context: Context, onPicker: (Boolean) -> Unit, onResult: (Str
         if (uri != null) scope.launch {
             onResult("جارٍ إنشاء النسخة، لا تغلق التطبيق…")
             val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri) }.isSuccess }
+            if (ok) context.getSharedPreferences("backup", 0).edit().putLong("last", System.currentTimeMillis()).apply()
             onResult(if (ok) "تم إنشاء النسخة. تأكد من اكتمال رفعها" else "فشل النسخ الاحتياطي")
         }
     }
@@ -85,4 +86,13 @@ fun RestoreButton(context: Context, onResult: (String) -> Unit) {
     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
         Text(if (busy) "جارٍ الاستعادة…" else "استعادة من نسخة احتياطية")
     }
+}
+
+/** When the last backup was made from this phone. */
+fun lastBackupText(context: Context): String {
+    val last = context.getSharedPreferences("backup", 0).getLong("last", 0)
+    if (last == 0L) return "⚠ لم تُنشأ نسخة احتياطية بعد"
+    val days = (System.currentTimeMillis() - last) / 86_400_000L
+    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(last))
+    return (if (days >= 7) "⚠ مضى $days يوماً، " else "") + "آخر نسخة: $date"
 }
