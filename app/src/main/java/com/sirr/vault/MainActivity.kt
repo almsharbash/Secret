@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val CATEGORIES = listOf(
+internal val CATEGORIES = listOf(
     "الكل" to emptySet<String>(),
     "الصور" to setOf("jpg", "jpeg", "png", "gif", "webp", "heic"),
     "الفيديو" to setOf("mp4", "mkv", "mov", "3gp", "webm"),
@@ -71,6 +71,7 @@ private fun SirrApp(store: VaultStore) {
         ComponentName(context.packageName, "com.sirr.vault.LauncherAlias")
     }
     var tab by remember { mutableIntStateOf(0) }
+    var browsing by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -90,6 +91,8 @@ private fun SirrApp(store: VaultStore) {
         sessionPassword = null
         password = ""
         thumbs.clear()
+        browsing = false
+        query = ""
         recoveryCode = ""
         settings = false
     }
@@ -169,8 +172,8 @@ private fun SirrApp(store: VaultStore) {
             }
         }) { padding ->
             Column(
-                Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (sessionPassword == null) {
                     AuthScreen(context, store, keys) { key ->
@@ -182,32 +185,6 @@ private fun SirrApp(store: VaultStore) {
                         }
                     }
                 } else {
-                    Row {
-                        TextButton(onClick = { settings = true }) { Text("كلمة السر والاسترداد") }
-                        TextButton(onClick = startBackup, enabled = !busy) { Text("نسخ احتياطي") }
-                    }
-                    Button(
-                        onClick = {
-                            pickerOpen = true
-                            picker.launch(arrayOf("*/*"))
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Add, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (busy) "جارٍ التشفير…" else "إضافة ملفات")
-                    }
-                    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-                        CATEGORIES.forEachIndexed { i, c ->
-                            Tab(selected = tab == i, onClick = { tab = i }, text = { Text(c.first) })
-                        }
-                    }
-                    OutlinedTextField(query, { query = it }, label = { Text("بحث") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { sort = (sort + 1) % 3 }) {
-                        Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
-                    }
                     val all = remember(refresh) { store.listFiles() }
                     val extensions = CATEGORIES[tab].second
                     val files = all.filter {
@@ -241,7 +218,19 @@ private fun SirrApp(store: VaultStore) {
                                             context.startActivity(Intent.createChooser(intent, "فتح الملف"))
                                         } catch (e: Exception) { message = "تعذر فتح الملف: ${e.message}" }
                                     }
-                    if (files.isEmpty()) {
+                    val inList = browsing || query.isNotEmpty()
+                    androidx.activity.compose.BackHandler(inList) { browsing = false; query = "" }
+                    if (inList) Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { browsing = false; query = "" }) { Text("‹ رجوع") }
+                        Text(CATEGORIES[tab].first, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground)
+                        TextButton(onClick = { sort = (sort + 1) % 3 }) {
+                            Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                        }
+                    }
+                    if (!inList) {
+                        HomeCards(all, store, { tab = it; browsing = true }, Modifier.weight(1f))
+                    } else if (files.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Text("لا توجد ملفات")
                         }
@@ -270,8 +259,27 @@ private fun SirrApp(store: VaultStore) {
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
+                    OutlinedTextField(query, { query = it }, placeholder = { Text("البحث في الملفات…") },
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = { pickerOpen = true; picker.launch(arrayOf("*/*")) },
+                            enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Text(if (busy) "جارٍ التشفير…" else "+ إضافة ملف")
+                        }
+                        FilledTonalButton(onClick = startBackup, enabled = !busy, modifier = Modifier.weight(1f)) {
+                            Text("نسخ احتياطي")
+                        }
+                    }
+                    TextButton(onClick = {
+                        context.packageManager.setComponentEnabledSetting(launcherComponent,
+                            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
+                        message = "تمت استعادة أيقونة «الأدوات»"
+                    }) { Text("استعادة أيقونة التطبيق") }
+                    BottomBar(
+                        onHome = { browsing = false; query = ""; tab = 0 },
+                        onSettings = { settings = true },
+                        onHide = {
                             // Without a widget there would be no way back into the vault.
                             val widgets = AppWidgetManager.getInstance(context)
                                 .getAppWidgetIds(SecretWidgetProvider.component(context))
@@ -280,37 +288,13 @@ private fun SirrApp(store: VaultStore) {
                             } else {
                                 lock()
                                 File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
-                                // DONT_KILL_APP: let finishAndRemoveTask() run; the system
-                                // still notifies the launcher of the change.
-                                context.packageManager.setComponentEnabledSetting(
-                                    launcherComponent,
-                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                    PackageManager.DONT_KILL_APP
-                                )
+                                context.packageManager.setComponentEnabledSetting(launcherComponent,
+                                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
                                 (context as ComponentActivity).finishAndRemoveTask()
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.VisibilityOff, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("إخفاء الخزنة وتسجيل الخروج")
-                    }
-                    TextButton(
-                        onClick = {
-                            context.packageManager.setComponentEnabledSetting(
-                                launcherComponent,
-                                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-                                PackageManager.DONT_KILL_APP
-                            )
-                            message = "تمت استعادة أيقونة «الأدوات»"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("استعادة أيقونة التطبيق") }
-                    OutlinedButton(
-                        onClick = { lock() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("قفل الخزنة") }
+                        onExit = { lock() }
+                    )
                 }
                 if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
             }
