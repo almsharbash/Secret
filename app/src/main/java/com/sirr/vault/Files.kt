@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -168,18 +170,20 @@ fun FilesView(
     viewing?.let { file ->
         Dialog(onDismissRequest = { viewing = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.fillMaxSize()) {
+                val all = shown.filter { extension(store.displayName(it)) in pictures }
+                val pager = rememberPagerState(initialPage = all.indexOf(file).coerceAtLeast(0)) { all.size }
                 Column {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        val bitmap = picture(store, file, key, 2048, null)
-                        if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize())
-                        else CircularProgressIndicator()
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { all[it].name }) { page ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            val bitmap = picture(store, all[page], key, 2048, null)
+                            if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize())
+                            else CircularProgressIndicator()
+                        }
                     }
-                    val all = shown.filter { extension(store.displayName(it)) in pictures }
-                    val i = all.indexOf(file)
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = { viewing = all[i - 1] }, enabled = i > 0) { Text("السابق") }
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { viewing = null }) { Text("إغلاق") }
-                        TextButton(onClick = { viewing = all[i + 1] }, enabled = i in 0 until all.lastIndex) { Text("التالي") }
+                        Text("${pager.currentPage + 1} / ${all.size}", Modifier.padding(end = 20.dp))
                     }
                 }
             }
