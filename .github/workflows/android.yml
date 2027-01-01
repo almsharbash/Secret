@@ -29,22 +29,22 @@ jobs:
             echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/sirr.keystore"
             echo "SIRR_KEYSTORE=$RUNNER_TEMP/sirr.keystore" >> "$GITHUB_ENV"
           else
-            echo "::warning::No DEBUG_KEYSTORE_B64 secret: this APK cannot update other builds"
+            echo "::error::No DEBUG_KEYSTORE_B64 secret"; exit 1
           fi
       - name: Run vault crypto regression tests
         run: gradle testDebugUnitTest
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Build release APK
+        run: gradle assembleRelease
       - name: Fail if the APK requests any permission
         run: |
           AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          OUT=$("$AAPT2" dump permissions app/build/outputs/apk/debug/app-debug.apk)
+          OUT=$("$AAPT2" dump permissions app/build/outputs/apk/release/app-release.apk)
           echo "$OUT"
           ! echo "$OUT" | grep -q '^uses-permission'
       - uses: actions/upload-artifact@v4
         with:
-          name: sirr-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: sirr-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
 
   launcher-test:
     runs-on: ubuntu-latest
