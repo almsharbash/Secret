@@ -10,8 +10,8 @@ android {
         applicationId = "com.sirr.files"
         minSdk = 23
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.0.0"
+        versionCode = 13
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // A fixed key lets a new build update the installed app without losing vault files.
