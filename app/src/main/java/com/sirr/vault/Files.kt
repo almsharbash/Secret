@@ -74,6 +74,7 @@ fun FilesView(
     var selected by remember { mutableStateOf(setOf<File>()) }
     var folders by remember { mutableStateOf(readFolders(context)) }
     var folder by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
@@ -141,9 +142,12 @@ fun FilesView(
         if (names.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (listOf("") + names).forEach {
                 FilterChip(selected = folder == it, onClick = { folder = it; selected = emptySet() },
-                    label = { Text(it.ifEmpty { "كل المجلدات" }) })
+                    label = {
+                        Text(if (it.isEmpty()) "كل المجلدات" else "📁 $it (${files.count { f -> folders[f.name] == it }})")
+                    })
             }
         }
+        if (folder.isNotEmpty()) TextButton(onClick = { editing = true }) { Text("تعديل اسم المجلد أو فكّه") }
         if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (selected.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { selected = shown.toSet() }) { Text("الكل (${selected.size})") }
@@ -162,6 +166,7 @@ fun FilesView(
                         val bitmap = picture(store, file, key, 512, thumbs)
                         if (bitmap != null) Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Icon(Icons.Default.Image, name)
+                        if (extension(name) in media) Icon(Icons.Default.PlayCircle, "فيديو", Modifier.size(40.dp))
                         if (file in selected) Icon(Icons.Default.CheckCircle, "محدد", Modifier.align(Alignment.TopEnd))
                     }
                 } else ListItem(
@@ -215,6 +220,26 @@ fun FilesView(
         if (folder !in updated.values) folder = ""
         selected = emptySet()
         moving = false
+    }
+    /** Renames the open folder; an empty name removes the folder and keeps its files. */
+    fun rename(to: String) {
+        val clean = to.replace('\t', ' ').replace('\n', ' ').trim()
+        val updated = if (clean.isEmpty()) folders.filterValues { it != folder }
+        else folders.mapValues { if (it.value == folder) clean else it.value }
+        folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        folders = updated
+        folder = clean
+        editing = false
+    }
+    if (editing) {
+        var name by remember { mutableStateOf(folder) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("المجلد") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { rename(name) }, enabled = name.isNotBlank()) { Text("حفظ الاسم") } },
+            dismissButton = { TextButton(onClick = { rename("") }) { Text("فك المجلد (تبقى الملفات)") } }
+        )
     }
     if (moving) {
         var name by remember { mutableStateOf("") }

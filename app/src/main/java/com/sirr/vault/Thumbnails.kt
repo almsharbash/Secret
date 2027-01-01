@@ -15,7 +15,23 @@ internal val decodeLock = Mutex()
 internal fun thumbnail(context: Context, store: VaultStore, file: File, password: CharArray, size: Int): Bitmap? {
     val temp = File(File(context.cacheDir, "thumbs").apply { mkdirs() }, "${System.nanoTime()}.img")
     return try {
+        val video = store.displayName(file).substringAfterLast('.', "").lowercase() in setOf("mp4", "mkv", "mov", "3gp", "webm")
+        // A large video would take too long to decrypt just for its preview.
+        if (video && file.length() > 60_000_000L) return null
         store.exportToFile(file, temp, password)
+        if (video) {
+            val retriever = android.media.MediaMetadataRetriever()
+            return try {
+                retriever.setDataSource(temp.path)
+                retriever.frameAtTime?.let { frame ->
+                    val scale = size.toFloat() / maxOf(frame.width, frame.height, size)
+                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt().coerceAtLeast(1),
+                        (frame.height * scale).toInt().coerceAtLeast(1), true)
+                }
+            } finally {
+                retriever.release()
+            }
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(temp.path, bounds)
         var sample = 1

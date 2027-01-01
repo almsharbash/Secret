@@ -213,7 +213,7 @@ private fun SirrApp(store: VaultStore) {
                     if (!inList) {
                         HomeCards(all, store, { tab = it; browsing = true }, Modifier.weight(1f))
                     } else {
-                        FilesView(files, store, sessionPassword!!, tab == 1, thumbs, { busy = it }, { pickerOpen = it },
+                        FilesView(files, store, sessionPassword!!, tab == 1 || tab == 2, thumbs, { busy = it }, { pickerOpen = it },
                             { message = it }, { refresh++ }, Modifier.weight(1f))
                     }
                     if (!inList) Text(lastBackupText(context), style = MaterialTheme.typography.bodySmall,
