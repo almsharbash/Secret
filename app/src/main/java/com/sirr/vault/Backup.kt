@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun isVaultFile(name: String) =
+internal fun isVaultFile(name: String) =
     !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt", "data.enc"))
 
 private val keyFiles = setOf(".password-check", "key.pw", "key.rc")

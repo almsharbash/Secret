@@ -153,6 +153,8 @@ private fun SirrApp(store: VaultStore) {
         confirmButton = { TextButton(onClick = { recoveryCode = "" }) { Text("حفظته") } }
     )
     val startBackup = rememberBackup(context, { sessionPassword }, { pickerOpen = it }) { message = it }
+    val startMerge = rememberMerge(context, { sessionPassword }, { pickerOpen = it }, { busy = it },
+        { message = it }, { refresh++ })
     MaterialTheme(colorScheme = darkColorScheme(
         primary = androidx.compose.ui.graphics.Color(0xFF4D9DFF),
         background = androidx.compose.ui.graphics.Color(0xFF071426),
@@ -227,6 +229,9 @@ private fun SirrApp(store: VaultStore) {
                         FilledTonalButton(onClick = startBackup, enabled = !busy, modifier = Modifier.weight(1f)) {
                             Text("نسخ احتياطي")
                         }
+                    }
+                    if (!inList) OutlinedButton(onClick = startMerge, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("استعادة الملفات من نسخة احتياطية")
                     }
                     TextButton(onClick = {
                         context.packageManager.setComponentEnabledSetting(launcherComponent,
