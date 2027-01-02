@@ -2,6 +2,7 @@ package com.sirr.vault
 
 import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +30,7 @@ private val icons = listOf(
 
 /** Dashboard: totals and one card per category, all computed from the vault files. */
 @Composable
-fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, modifier: Modifier) {
+fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFile: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val extensions = files.map { store.displayName(it).substringAfterLast('.', "").lowercase() }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -64,6 +65,20 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, modif
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        val opened = context.getSharedPreferences("recent", 0).getString("opened", "").orEmpty().split('\n')
+        val byId = files.associateBy { it.name }
+        listOf("المضافة حديثاً" to files.take(5), "فُتحت مؤخراً" to opened.mapNotNull { byId[it] }).forEach { (title, list) ->
+            if (list.isNotEmpty()) Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            list.forEach { file ->
+                val name = store.displayName(file)
+                ListItem(
+                    headlineContent = { Text(name, maxLines = 1) },
+                    supportingContent = { Text(Formatter.formatShortFileSize(context, file.length())) },
+                    leadingContent = { Icon(Icons.Default.Description, null) },
+                    modifier = Modifier.clickable { onFile(name) }
+                )
             }
         }
     }
