@@ -83,7 +83,7 @@ private fun ColumnScope.PdfPages(file: File, onTouch: () -> Unit) {
         else Image(shown.asImageBitmap(), null, Modifier.fillMaxSize().graphicsLayer(
             scaleX = zoom, scaleY = zoom, translationX = move.x, translationY = move.y))
     }
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
         TextButton(onClick = { page--; onTouch() }, enabled = page > 0) { Text(tr("السابق", "Previous")) }
         Text("${page + 1} / $count")
         TextButton(onClick = { page++; onTouch() }, enabled = page < count - 1) { Text(tr("التالي", "Next")) }
