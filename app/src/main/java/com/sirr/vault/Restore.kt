@@ -39,7 +39,7 @@ private fun backupKey(dir: File, secret: String): CharArray {
 }
 
 /** Adds the backup's files to this vault. Existing files are never replaced. */
-private fun merge(context: Context, uri: Uri, secret: String, key: CharArray): Int {
+private fun merge(context: Context, uri: Uri, secret: String, key: CharArray, step: (String) -> Unit): String {
     val root = File(context.filesDir, "private_vault")
     val work = File(context.cacheDir, "merge").apply { deleteRecursively(); mkdirs() }
     try {
@@ -52,9 +52,12 @@ private fun merge(context: Context, uri: Uri, secret: String, key: CharArray): I
             unzip(inner.inputStream(), work)
         }
         var added = 0
-        work.listFiles().orEmpty().filter { it.name.endsWith(".svault") }.forEach { file ->
+        var skipped = 0
+        val failed = mutableListOf<String>()
+        work.listFiles().orEmpty().filter { it.name.endsWith(".svault") }.let { found -> found.forEachIndexed { index, file ->
+            step(tr("استعادة ${index + 1} من ${found.size}", "Restoring ${index + 1} of ${found.size}"))
             val target = File(root, file.name)
-            if (target.exists()) return@forEach
+            if (target.exists()) { skipped++; return@forEachIndexed }
             val temp = File(root, file.name + ".tmp")
             try {
                 if (old.contentEquals(key)) file.copyTo(temp, overwrite = true)
@@ -69,10 +72,12 @@ private fun merge(context: Context, uri: Uri, secret: String, key: CharArray): I
                 }
                 check(temp.renameTo(target))
                 added++
+            } catch (_: Exception) {
+                failed += file.name.substringAfter('_').removeSuffix(".svault")
             } finally {
                 temp.delete()
             }
-        }
+        } }
         val folders = File(work, "folders.txt")
         if (folders.exists()) {
             val mine = File(root, "folders.txt")
@@ -82,7 +87,9 @@ private fun merge(context: Context, uri: Uri, secret: String, key: CharArray): I
         val favorites = File(work, "favorites.txt")
         if (favorites.exists()) writeFavorites(context, readFavorites(context) + favorites.readLines().filter { it.isNotEmpty() })
         old.fill('\u0000')
-        return added
+        val report = tr("استُعيد: $added • موجود مسبقاً (لم يُستبدل): $skipped • تعذر: ${failed.size}",
+            "Restored: $added • Already present (kept): $skipped • Failed: ${failed.size}")
+        return if (failed.isEmpty()) report else report + "\n" + failed.joinToString("\n")
     } finally {
         work.deleteRecursively()
     }
@@ -124,11 +131,11 @@ fun rememberMerge(
                     secret = ""
                     if (copy == null) onBusy(false) else scope.launch {
                         onResult(tr("جارٍ الاستعادة، لا تغادر التطبيق…", "Restoring, do not leave the app…"))
-                        val result = withContext(Dispatchers.IO) { runCatching { merge(context, uri, typed, copy) } }
+                        val result = withContext(Dispatchers.IO) { runCatching { merge(context, uri, typed, copy, onResult) } }
                         copy.fill('\u0000')
                         onBusy(false)
                         onChanged()
-                        onResult(result.fold({ tr("تمت استعادة $it ملف", "Restored $it files") }, { tr("فشلت: تأكد من الملف وكلمة السر", "Failed: check the file and the password") }))
+                        onResult(result.fold({ it }, { tr("فشلت: تأكد من الملف وكلمة السر", "Failed: check the file and the password") }))
                     }
                 }) { Text(tr("استعادة", "Restore")) }
             },

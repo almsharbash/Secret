@@ -115,6 +115,22 @@ class VaultStore(context: Context) {
         return if (!target.exists() && file.renameTo(target)) target else null
     }
 
+    /** Independent copy of the encrypted file, named "..._copy". */
+    fun duplicate(file: File): File? {
+        val old = file.name.substringAfter('_').removeSuffix(".svault")
+        val ext = if ('.' in old) "." + old.substringAfterLast('.') else ""
+        val target = File(root, UUID.randomUUID().toString() + "_" + old.removeSuffix(ext).take(60) + "_copy" + ext + ".svault")
+        val temp = File(root, target.name + ".tmp")
+        return try {
+            file.copyTo(temp)
+            if (temp.renameTo(target)) target else null
+        } catch (_: Exception) {
+            null
+        } finally {
+            temp.delete()
+        }
+    }
+
     /** Writes authenticated plaintext to a caller-owned temporary export file. */
     fun exportToFile(file: File, target: File, password: CharArray) {
         try {

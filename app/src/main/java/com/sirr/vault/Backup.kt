@@ -20,10 +20,11 @@ internal fun isVaultFile(name: String) =
 
 private val keyFiles = setOf(".password-check", "key.pw", "key.rc")
 
-private fun zipFiles(out: java.io.OutputStream, files: List<File>) {
+private fun zipFiles(out: java.io.OutputStream, files: List<File>, progress: (Int) -> Unit = {}) {
     ZipOutputStream(out.buffered()).use { zip ->
         zip.setLevel(Deflater.NO_COMPRESSION)
-        files.forEach { file ->
+        files.forEachIndexed { index, file ->
+            progress(index + 1)
             zip.putNextEntry(ZipEntry(file.name))
             file.inputStream().use { it.copyTo(zip) }
             zip.closeEntry()
@@ -32,14 +33,16 @@ private fun zipFiles(out: java.io.OutputStream, files: List<File>) {
 }
 
 /** Everything except the key files goes into one encrypted entry, so no file name is readable. */
-private fun backup(context: Context, uri: Uri, key: CharArray) {
+private fun backup(context: Context, uri: Uri, key: CharArray, step: (String) -> Unit) {
     val (keys, rest) = File(context.filesDir, "private_vault").listFiles().orEmpty()
         .filter { isVaultFile(it.name) }.partition { it.name in keyFiles }
     val plain = File(context.cacheDir, "backup-inner.tmp")
     val sealed = File(context.cacheDir, "data.enc")
     try {
-        zipFiles(plain.outputStream(), rest)
+        zipFiles(plain.outputStream(), rest) { step(tr("تجميع الملفات $it من ${rest.size}", "Collecting file $it of ${rest.size}")) }
+        step(tr("جارٍ التشفير…", "Encrypting…"))
         plain.inputStream().use { VaultCrypto.saveEncrypted(it, sealed, key) }
+        step(tr("جارٍ حفظ النسخة…", "Saving the backup…"))
         zipFiles(context.contentResolver.openOutputStream(uri)!!, keys + sealed)
     } finally {
         plain.delete()
@@ -99,7 +102,7 @@ fun rememberBackup(context: Context, key: () -> CharArray?, onPicker: (Boolean) 
         val copy = key()?.copyOf()
         if (uri != null && copy != null) scope.launch {
             onResult(tr("جارٍ إنشاء النسخة، لا تغلق التطبيق…", "Creating backup, keep the app open…"))
-            val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri, copy) }.isSuccess }
+            val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri, copy, onResult) }.isSuccess }
             if (ok) context.getSharedPreferences("backup", 0).edit().putLong("last", System.currentTimeMillis()).apply()
             onResult(if (ok) tr("تم إنشاء النسخة. تأكد من اكتمال رفعها", "Backup created. Make sure it finished uploading") else tr("فشل النسخ الاحتياطي", "Backup failed"))
         }

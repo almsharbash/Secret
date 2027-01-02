@@ -79,6 +79,10 @@ fun FilesView(
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<File?>(null) }
     var reading by remember { mutableStateOf<File?>(null) }
+    var source by remember { mutableStateOf<File?>(null) }
+    // Note being written: the file it replaces (null for a new one), its title and its text.
+    var note by remember { mutableStateOf<Triple<File?, String, String>?>(null) }
+    var creating by remember { mutableStateOf(false) }
     var zipped by remember { mutableStateOf<File?>(null) }
     var info by remember { mutableStateOf<File?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -107,6 +111,7 @@ fun FilesView(
         if (extension(store.displayName(file)) in pictures) { viewing = file; return }
         val copy = key.copyOf()
         if (extension(store.displayName(file)) in setOf("pdf", "txt", "csv", "md", "log", "json", "xml")) {
+            source = file
             background { reading = decrypt(context, store, file, copy) }
             return
         }
@@ -178,12 +183,36 @@ fun FilesView(
         selected = emptySet()
     }
 
+    fun saveFolders(updated: Map<String, String>) {
+        folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        folders = updated
+    }
+    fun duplicate() {
+        val chosen = selected.toList()
+        background {
+            val updated = folders.toMutableMap()
+            var done = 0
+            chosen.forEach { file ->
+                store.duplicate(file)?.let { copy ->
+                    done++
+                    updated[file.name]?.let { updated[copy.name] = it }
+                }
+            }
+            saveFolders(updated)
+            onMessage(tr("نُسخ $done من ${chosen.size}", "Copied $done of ${chosen.size}"))
+            onChanged()
+        }
+        selected = emptySet()
+    }
+
     fun tap(file: File) {
         if (selected.isEmpty()) open(file) else selected = if (file in selected) selected - file else selected + file
     }
 
     Column(modifier) {
-        if (names.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { creating = true }) { Text(tr("+ مجلد", "+ Folder")) }
+            TextButton(onClick = { note = Triple(null, "", "") }) { Text(tr("+ ملاحظة", "+ Note")) }
             (listOf("") + names).forEach {
                 FilterChip(selected = folder == it, onClick = { folder = it; selected = emptySet() },
                     label = {
@@ -197,6 +226,7 @@ fun FilesView(
             TextButton(onClick = { selected = shown.toSet() }) { Text(tr("الكل (${selected.size})", "All (${selected.size})")) }
             TextButton(onClick = { moving = true }) { Text(tr("مجلد", "Folder")) }
             TextButton(onClick = { toggleFavorite() }) { Text(tr("★ مفضلة", "★ Favorite")) }
+            TextButton(onClick = { duplicate() }, enabled = !working) { Text(tr("نسخ", "Copy")) }
             TextButton(onClick = { share() }, enabled = !working) { Text(tr("مشاركة", "Share")) }
             if (selected.size == 1) TextButton(onClick = { info = selected.first() }) { Text(tr("معلومات", "Info")) }
             if (selected.size == 1) TextButton(onClick = { renaming = selected.first() }, enabled = !working) { Text(tr("تسمية", "Rename")) }
@@ -304,6 +334,27 @@ fun FilesView(
             confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text(tr("نقل", "Move")) } }
         )
     }
+    note?.let { (old, startTitle, startText) ->
+        NoteEditor(startTitle, startText, onCancel = { note = null }) { title, text ->
+            note = null
+            val copy = key.copyOf()
+            val ext = old?.let { extension(store.displayName(it)) } ?: "txt"
+            val current = folder
+            background {
+                val id = store.importFile("$title.$ext", text.byteInputStream(), copy)
+                val updated = folders.toMutableMap()
+                (if (old == null) current.ifEmpty { null } else updated[old.name])?.let { updated[id] = it }
+                saveFolders(updated)
+                if (old != null) {
+                    val marked = readFavorites(context)
+                    if (old.name in marked) writeFavorites(context, marked - old.name + id)
+                    store.trash(old) // The previous version stays recoverable.
+                }
+                onMessage(tr("تم حفظ الملاحظة", "Note saved"))
+                onChanged()
+            }
+        }
+    }
     zipped?.let { plain ->
         ZipViewer(plain, onClose = { zipped = null }) { names ->
             zipped = null
@@ -329,7 +380,11 @@ fun FilesView(
         }
     }
     reading?.let { plain ->
-        Reader(plain, { touched() }) { plain.delete(); reading = null }
+        Reader(plain, { touched() }, onEdit = {
+            source?.let { note = Triple(it, store.displayName(it).substringBeforeLast('.'), plain.readText()) }
+            plain.delete()
+            reading = null
+        }) { plain.delete(); reading = null }
     }
     info?.let { file ->
         val name = store.displayName(file)
@@ -343,6 +398,23 @@ fun FilesView(
                     tr("المجلد: ${folders[file.name] ?: "بدون"}\nالتاريخ: $date", "Folder: ${folders[file.name] ?: "none"}\nDate: $date"))
             },
             confirmButton = { TextButton(onClick = { info = null }) { Text(tr("إغلاق", "Close")) } }
+        )
+    }
+    if (creating) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { creating = false },
+            title = { Text(tr("مجلد جديد", "New folder")) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    val clean = name.replace('\t', ' ').replace('\n', ' ').trim()
+                    // A placeholder entry keeps the empty folder, and travels with backups.
+                    if (clean !in folders.values) saveFolders(folders + ("dir:" + UUID.randomUUID() to clean))
+                    creating = false
+                }) { Text(tr("إنشاء", "Create")) }
+            },
+            dismissButton = { TextButton(onClick = { creating = false }) { Text(tr("إلغاء", "Cancel")) } }
         )
     }
     renaming?.let { file ->
