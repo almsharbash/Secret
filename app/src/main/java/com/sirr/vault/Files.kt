@@ -78,6 +78,7 @@ fun FilesView(
     var moving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<File?>(null) }
+    var reading by remember { mutableStateOf<File?>(null) }
     var working by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<File?>(null) }
     var playing by remember { mutableStateOf<File?>(null) }
@@ -103,6 +104,10 @@ fun FilesView(
         prefs.edit().putString("opened", (listOf(file.name) + (old - file.name)).take(5).joinToString("\n")).apply()
         if (extension(store.displayName(file)) in pictures) { viewing = file; return }
         val copy = key.copyOf()
+        if (extension(store.displayName(file)) in setOf("pdf", "txt", "csv", "md", "log", "json", "xml")) {
+            background { reading = decrypt(context, store, file, copy) }
+            return
+        }
         if (extension(store.displayName(file)) in media) {
             background { playing = decrypt(context, store, file, copy) }
             return
@@ -260,6 +265,9 @@ fun FilesView(
             },
             confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text("نقل") } }
         )
+    }
+    reading?.let { plain ->
+        Reader(plain, { touched() }) { plain.delete(); reading = null }
     }
     renaming?.let { file ->
         var name by remember(file) { mutableStateOf(store.displayName(file).substringBeforeLast('.')) }
