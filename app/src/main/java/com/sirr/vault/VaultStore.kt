@@ -87,6 +87,34 @@ class VaultStore(context: Context) {
         return canonicalTarget.delete()
     }
 
+    private val trash = File(root, "trash")
+
+    fun trash(file: File): Boolean {
+        if (file.canonicalFile.parentFile != root.canonicalFile || !file.isFile) return false
+        trash.mkdirs()
+        return file.renameTo(File(trash, file.name))
+    }
+
+    fun trashed(): List<File> = trash.listFiles()?.filter { it.name.endsWith(".svault") }.orEmpty()
+
+    fun restore(file: File): Boolean {
+        val target = File(root, file.name)
+        return !target.exists() && file.renameTo(target)
+    }
+
+    fun purge(file: File): Boolean =
+        file.canonicalFile.parentFile == trash.canonicalFile && file.delete()
+
+    /** Changes the shown name and keeps the extension. Returns the new file, or null on failure. */
+    fun rename(file: File, base: String): File? {
+        val clean = base.trim().replace(Regex("[^\\p{L}\\p{N}._-]"), "_").take(70)
+        if (clean.isEmpty()) return null
+        val old = file.name.substringAfter('_').removeSuffix(".svault")
+        val ext = if ('.' in old) "." + old.substringAfterLast('.') else ""
+        val target = File(root, file.name.substringBefore('_') + "_" + clean + ext + ".svault")
+        return if (!target.exists() && file.renameTo(target)) target else null
+    }
+
     /** Writes authenticated plaintext to a caller-owned temporary export file. */
     fun exportToFile(file: File, target: File, password: CharArray) {
         try {
