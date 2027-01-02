@@ -69,7 +69,8 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFil
         }
         val opened = context.getSharedPreferences("recent", 0).getString("opened", "").orEmpty().split('\n')
         val byId = files.associateBy { it.name }
-        listOf("المضافة حديثاً" to files.take(5), "فُتحت مؤخراً" to opened.mapNotNull { byId[it] }).forEach { (title, list) ->
+        val favorites = context.getSharedPreferences("favorites", 0).getStringSet("ids", null).orEmpty()
+        listOf("★ المفضلة" to files.filter { it.name in favorites }, "المضافة حديثاً" to files.take(5), "فُتحت مؤخراً" to opened.mapNotNull { byId[it] }).forEach { (title, list) ->
             if (list.isNotEmpty()) Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             list.forEach { file ->
                 val name = store.displayName(file)
