@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun isVaultFile(name: String) =
-    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt", "data.enc"))
+    !name.contains('/') && (name.endsWith(".svault") || name in setOf(".password-check", "key.pw", "key.rc", "folders.txt", "favorites.txt", "data.enc"))
 
 private val keyFiles = setOf(".password-check", "key.pw", "key.rc")
 
@@ -98,10 +98,10 @@ fun rememberBackup(context: Context, key: () -> CharArray?, onPicker: (Boolean) 
         onPicker(false)
         val copy = key()?.copyOf()
         if (uri != null && copy != null) scope.launch {
-            onResult("جارٍ إنشاء النسخة، لا تغلق التطبيق…")
+            onResult(tr("جارٍ إنشاء النسخة، لا تغلق التطبيق…", "Creating backup, keep the app open…"))
             val ok = withContext(Dispatchers.IO) { runCatching { backup(context, uri, copy) }.isSuccess }
             if (ok) context.getSharedPreferences("backup", 0).edit().putLong("last", System.currentTimeMillis()).apply()
-            onResult(if (ok) "تم إنشاء النسخة. تأكد من اكتمال رفعها" else "فشل النسخ الاحتياطي")
+            onResult(if (ok) tr("تم إنشاء النسخة. تأكد من اكتمال رفعها", "Backup created. Make sure it finished uploading") else tr("فشل النسخ الاحتياطي", "Backup failed"))
         }
     }
     return {
@@ -119,19 +119,19 @@ fun RestoreButton(context: Context, onResult: (String) -> Unit) {
             busy = true
             val ok = withContext(Dispatchers.IO) { runCatching { restore(context, uri) }.isSuccess }
             busy = false
-            onResult(if (ok) "تمت الاستعادة، أدخل كلمة سر النسخة" else "ملف النسخة غير صالح")
+            onResult(if (ok) tr("تمت الاستعادة، أدخل كلمة سر النسخة", "Restored, enter the backup password") else tr("ملف النسخة غير صالح", "Invalid backup file"))
         }
     }
     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("*/*")) }) {
-        Text(if (busy) "جارٍ الاستعادة…" else "استعادة من نسخة احتياطية")
+        Text(if (busy) tr("جارٍ الاستعادة…", "Restoring…") else tr("استعادة من نسخة احتياطية", "Restore from a backup"))
     }
 }
 
 /** When the last backup was made from this phone. */
 fun lastBackupText(context: Context): String {
     val last = context.getSharedPreferences("backup", 0).getLong("last", 0)
-    if (last == 0L) return "⚠ لم تُنشأ نسخة احتياطية بعد"
+    if (last == 0L) return tr("⚠ لم تُنشأ نسخة احتياطية بعد", "⚠ No backup created yet")
     val days = (System.currentTimeMillis() - last) / 86_400_000L
     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(last))
-    return (if (days >= 7) "⚠ مضى $days يوماً، " else "") + "آخر نسخة: $date"
+    return (if (days >= 7) tr("⚠ مضى $days يوماً، ", "⚠ $days days have passed, ") else "") + tr("آخر نسخة: $date", "Last backup: $date")
 }

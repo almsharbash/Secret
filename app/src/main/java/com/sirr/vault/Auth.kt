@@ -76,7 +76,7 @@ class KeyVault(context: Context, private val store: VaultStore) {
                 it.write(VaultCrypto.encrypt(bytes, secret.copyOf()))
                 it.fd.sync()
             }
-            check(temp.renameTo(file)) { "تعذر حفظ المفتاح" }
+            check(temp.renameTo(file)) { tr("تعذر حفظ المفتاح", "Could not save the key") }
         } finally {
             bytes.fill(0)
             temp.delete()
@@ -121,18 +121,18 @@ fun AuthScreen(context: Context, store: VaultStore, keys: KeyVault, onUnlocked: 
     ) {
         Icon(Icons.Default.Lock, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
         Text(
-            if (isNew) "أنشئ كلمة سر الخزنة" else if (forgot) "استعادة الدخول" else "مرحباً بعودتك",
+            if (isNew) tr("أنشئ كلمة سر الخزنة", "Create your vault password") else if (forgot) tr("استعادة الدخول", "Recover access") else tr("مرحباً بعودتك", "Welcome back"),
             style = MaterialTheme.typography.headlineSmall
         )
-        if (forgot) OutlinedTextField(code, { code = it }, label = { Text("رمز الاسترداد") },
+        if (forgot) OutlinedTextField(code, { code = it }, label = { Text(tr("رمز الاسترداد", "Recovery code")) },
             singleLine = true, modifier = Modifier.fillMaxWidth())
-        Secret(password, if (forgot) "كلمة السر الجديدة" else "كلمة السر") { password = it }
-        if (isNew || forgot) Secret(confirm, "تأكيد كلمة السر") { confirm = it }
+        Secret(password, if (forgot) tr("كلمة السر الجديدة", "New password") else tr("كلمة السر", "Password")) { password = it }
+        if (isNew || forgot) Secret(confirm, tr("تأكيد كلمة السر", "Confirm password")) { confirm = it }
         Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = click@{
             val wait = waitSeconds(context)
-            if (wait > 0) { message = "انتظر $wait ثانية"; return@click }
+            if (wait > 0) { message = tr("انتظر $wait ثانية", "Wait $wait seconds"); return@click }
             if ((isNew || forgot) && (password.length < 8 || password != confirm)) {
-                message = "8 خانات على الأقل، ويجب تطابق الحقلين"
+                message = tr("8 خانات على الأقل، ويجب تطابق الحقلين", "At least 8 characters, and both fields must match")
                 return@click
             }
             busy = true
@@ -152,15 +152,15 @@ fun AuthScreen(context: Context, store: VaultStore, keys: KeyVault, onUnlocked: 
                 password = ""
                 confirm = ""
                 val key = result.getOrNull()
-                if (result.isFailure) message = "حدث خطأ، حاول مجدداً"
+                if (result.isFailure) message = tr("حدث خطأ، حاول مجدداً", "Something went wrong, try again")
                 else {
                     attempt(context, key != null)
-                    if (key != null) onUnlocked(key) else message = "البيانات غير صحيحة"
+                    if (key != null) onUnlocked(key) else message = tr("البيانات غير صحيحة", "Incorrect details")
                 }
             }
-        }) { Text(if (busy) "لحظة…" else if (isNew) "إنشاء الخزنة" else if (forgot) "تعيين ودخول" else "دخول") }
+        }) { Text(if (busy) tr("لحظة…", "One moment…") else if (isNew) tr("إنشاء الخزنة", "Create vault") else if (forgot) tr("تعيين ودخول", "Set and sign in") else tr("دخول", "Sign in")) }
         if (!isNew) TextButton(onClick = { forgot = !forgot; message = "" }) {
-            Text(if (forgot) "رجوع" else "نسيت كلمة السر؟")
+            Text(if (forgot) tr("رجوع", "Back") else tr("نسيت كلمة السر؟", "Forgot password?"))
         }
         if (isNew) RestoreButton(context) { message = it }
         Text(message, color = MaterialTheme.colorScheme.error)
@@ -174,22 +174,22 @@ fun SettingsDialog(keys: KeyVault, key: CharArray, onNewCode: (String) -> Unit, 
     var message by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("الأمان") },
+        title = { Text(tr("الأمان", "Security")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Secret(old, "كلمة السر الحالية") { old = it }
-                Secret(new, "كلمة السر الجديدة") { new = it }
-                TextButton(onClick = { onNewCode(keys.newRecoveryCode(key)) }) { Text("رمز استرداد جديد") }
+                Secret(old, tr("كلمة السر الحالية", "Current password")) { old = it }
+                Secret(new, tr("كلمة السر الجديدة", "New password")) { new = it }
+                TextButton(onClick = { onNewCode(keys.newRecoveryCode(key)) }) { Text(tr("رمز استرداد جديد", "New recovery code")) }
                 Text(message)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                message = if (new.length < 8) "8 خانات على الأقل"
-                else if (keys.unlock(old.toCharArray()) == null) "كلمة السر الحالية غير صحيحة"
-                else { keys.setPassword(key, new.toCharArray()); old = ""; new = ""; "تم تغيير كلمة السر" }
-            }) { Text("تغيير") }
+                message = if (new.length < 8) tr("8 خانات على الأقل", "At least 8 characters")
+                else if (keys.unlock(old.toCharArray()) == null) tr("كلمة السر الحالية غير صحيحة", "Current password is incorrect")
+                else { keys.setPassword(key, new.toCharArray()); old = ""; new = ""; tr("تم تغيير كلمة السر", "Password changed") }
+            }) { Text(tr("تغيير", "Change")) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("إغلاق") } }
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("إغلاق", "Close")) } }
     )
 }

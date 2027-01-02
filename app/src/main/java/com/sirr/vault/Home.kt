@@ -43,9 +43,9 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFil
             Icon(Icons.Default.Shield, null, Modifier.size(56.dp), tint = Color.White)
             Spacer(Modifier.width(14.dp))
             Column {
-                Text("خزنتك الآمنة", style = MaterialTheme.typography.headlineSmall,
+                Text(tr("خزنتك الآمنة", "Your secure vault"), style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold, color = Color.White)
-                Text("${files.size} ملف • ${Formatter.formatShortFileSize(context, files.sumOf { it.length() })}",
+                Text(tr("${files.size} ملف • ${Formatter.formatShortFileSize(context, files.sumOf { it.length() })}", "${files.size} files • ${Formatter.formatShortFileSize(context, files.sumOf { it.length() })}"),
                     color = Color(0xFFBFE0FF))
             }
         }
@@ -59,7 +59,10 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFil
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(CATEGORIES[i].first, fontWeight = FontWeight.Bold)
-                                Text("$count ملف", style = MaterialTheme.typography.bodySmall)
+                                val size = files.indices.filter { i == 0 || extensions[it] in CATEGORIES[i].second }
+                                    .sumOf { files[it].length() }
+                                Text(tr("$count ملف • ${Formatter.formatShortFileSize(context, size)}", "$count files • ${Formatter.formatShortFileSize(context, size)}"),
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -69,8 +72,8 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFil
         }
         val opened = context.getSharedPreferences("recent", 0).getString("opened", "").orEmpty().split('\n')
         val byId = files.associateBy { it.name }
-        val favorites = context.getSharedPreferences("favorites", 0).getStringSet("ids", null).orEmpty()
-        listOf("★ المفضلة" to files.filter { it.name in favorites }, "المضافة حديثاً" to files.take(5), "فُتحت مؤخراً" to opened.mapNotNull { byId[it] }).forEach { (title, list) ->
+        val favorites = readFavorites(context)
+        listOf(tr("★ المفضلة", "★ Favorites") to files.filter { it.name in favorites }, tr("المضافة حديثاً", "Recently added") to files.take(5), tr("فُتحت مؤخراً", "Recently opened") to opened.mapNotNull { byId[it] }).forEach { (title, list) ->
             if (list.isNotEmpty()) Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             list.forEach { file ->
                 val name = store.displayName(file)
@@ -88,10 +91,10 @@ fun HomeCards(files: List<File>, store: VaultStore, onOpen: (Int) -> Unit, onFil
 @Composable
 fun BottomBar(onHome: () -> Unit, onSettings: () -> Unit, onHide: () -> Unit, onExit: () -> Unit) {
     val items: List<Triple<String, ImageVector, () -> Unit>> = listOf(
-        Triple("الرئيسية", Icons.Default.Home, onHome),
-        Triple("الأمان", Icons.Default.Settings, onSettings),
-        Triple("إخفاء الخزنة", Icons.Default.VisibilityOff, onHide),
-        Triple("خروج", Icons.Default.Lock, onExit)
+        Triple(tr("الرئيسية", "Home"), Icons.Default.Home, onHome),
+        Triple(tr("الأمان", "Security"), Icons.Default.Settings, onSettings),
+        Triple(tr("إخفاء الخزنة", "Hide vault"), Icons.Default.VisibilityOff, onHide),
+        Triple(tr("خروج", "Sign out"), Icons.Default.Lock, onExit)
     )
     Row(Modifier.fillMaxWidth()) {
         items.forEach { (label, icon, action) ->

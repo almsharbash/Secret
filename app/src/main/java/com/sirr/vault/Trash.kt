@@ -16,34 +16,34 @@ fun TrashButton(store: VaultStore, onChanged: () -> Unit) {
     var doomed by remember { mutableStateOf(emptyList<File>()) }
     fun reload() { files = store.trashed(); onChanged() }
 
-    TextButton(onClick = { files = store.trashed(); open = true }) { Text("🗑 سلة المحذوفات") }
+    TextButton(onClick = { files = store.trashed(); open = true }) { Text(tr("🗑 سلة المحذوفات", "🗑 Recycle bin")) }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text("سلة المحذوفات (${files.size})") },
+        title = { Text(tr("سلة المحذوفات (${files.size})", "Recycle bin (${files.size})")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (files.isEmpty()) Text("السلة فارغة")
+                if (files.isEmpty()) Text(tr("السلة فارغة", "The bin is empty"))
                 files.forEach { file ->
                     Text(store.displayName(file))
                     Row {
-                        TextButton(onClick = { store.restore(file); reload() }) { Text("استعادة") }
-                        TextButton(onClick = { doomed = listOf(file) }) { Text("حذف نهائي") }
+                        TextButton(onClick = { store.restore(file); reload() }) { Text(tr("استعادة", "Restore")) }
+                        TextButton(onClick = { doomed = listOf(file) }) { Text(tr("حذف نهائي", "Delete forever")) }
                     }
                 }
                 if (files.isNotEmpty()) Row {
-                    TextButton(onClick = { files.forEach { store.restore(it) }; reload() }) { Text("استعادة الكل") }
-                    TextButton(onClick = { doomed = files }) { Text("إفراغ السلة") }
+                    TextButton(onClick = { files.forEach { store.restore(it) }; reload() }) { Text(tr("استعادة الكل", "Restore all")) }
+                    TextButton(onClick = { doomed = files }) { Text(tr("إفراغ السلة", "Empty bin")) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { open = false }) { Text("إغلاق") } }
+        confirmButton = { TextButton(onClick = { open = false }) { Text(tr("إغلاق", "Close")) } }
     )
     if (doomed.isNotEmpty()) AlertDialog(
         onDismissRequest = { doomed = emptyList() },
-        title = { Text("حذف ${doomed.size} ملف نهائياً؟ لا يمكن التراجع.") },
+        title = { Text(tr("حذف ${doomed.size} ملف نهائياً؟ لا يمكن التراجع.", "Permanently delete ${doomed.size} files? This cannot be undone.")) },
         confirmButton = {
-            TextButton(onClick = { doomed.forEach { store.purge(it) }; doomed = emptyList(); reload() }) { Text("حذف") }
+            TextButton(onClick = { doomed.forEach { store.purge(it) }; doomed = emptyList(); reload() }) { Text(tr("حذف", "Delete")) }
         },
-        dismissButton = { TextButton(onClick = { doomed = emptyList() }) { Text("إلغاء") } }
+        dismissButton = { TextButton(onClick = { doomed = emptyList() }) { Text(tr("إلغاء", "Cancel")) } }
     )
 }

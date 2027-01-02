@@ -48,7 +48,12 @@ class MainActivity : ComponentActivity() {
         setShareTarget(this, packageManager.getComponentEnabledSetting(launcher) !=
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
         val store = VaultStore(this)
-        setContent { SirrApp(store) }
+        Lang.english = getSharedPreferences("lang", 0).getBoolean("english", false)
+        setContent {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides
+                if (Lang.english) androidx.compose.ui.unit.LayoutDirection.Ltr
+                else androidx.compose.ui.unit.LayoutDirection.Rtl) { SirrApp(store) }
+        }
     }
 }
 
@@ -68,13 +73,13 @@ private fun sharedUris(context: Context, intent: Intent): List<Uri> = when (inte
     else -> emptyList()
 }.filter { it.scheme == "content" && it.authority != context.packageName + ".provider" }
 
-internal val CATEGORIES = listOf(
-    "الكل" to emptySet<String>(),
-    "الصور" to setOf("jpg", "jpeg", "png", "gif", "webp", "heic"),
-    "الفيديو" to setOf("mp4", "mkv", "mov", "3gp", "webm"),
-    "الصوت" to setOf("mp3", "m4a", "wav", "ogg", "opus", "aac"),
-    "المستندات" to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"),
-    "المضغوطة" to setOf("zip", "rar", "7z", "tar", "gz"),
+internal val CATEGORIES get() = listOf(
+    tr("الكل", "All") to emptySet<String>(),
+    tr("الصور", "Images") to setOf("jpg", "jpeg", "png", "gif", "webp", "heic"),
+    tr("الفيديو", "Video") to setOf("mp4", "mkv", "mov", "3gp", "webm"),
+    tr("الصوت", "Audio") to setOf("mp3", "m4a", "wav", "ogg", "opus", "aac"),
+    tr("المستندات", "Documents") to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv"),
+    tr("المضغوطة", "Archives") to setOf("zip", "rar", "7z", "tar", "gz"),
     "APK" to setOf("apk")
 )
 
@@ -116,23 +121,10 @@ private fun SirrApp(store: VaultStore) {
         settings = false
     }
 
-    // Lock after two minutes without a touch.
-    LaunchedEffect(sessionPassword) {
-        while (sessionPassword != null) {
-            kotlinx.coroutines.delay(5_000)
-            val idle = System.currentTimeMillis() - maxOf(lastTouch, (context as MainActivity).lastInteraction)
-            if (idle > 120_000 && !busy && !pickerOpen) lock()
-        }
-    }
-
-    // Lock whenever the vault leaves the screen, except while the system file picker is open.
-    DisposableEffect(context) {
-        val lifecycle = (context as ComponentActivity).lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && !pickerOpen) lock()
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+    // The session stays open until "خروج". While signed in the app shows in Recents (screen stays blank there).
+    LaunchedEffect(sessionPassword == null) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        manager.appTasks.forEach { it.setExcludeFromRecents(sessionPassword == null) }
     }
 
     fun importUris(uris: List<Uri>) {
@@ -154,7 +146,7 @@ private fun SirrApp(store: VaultStore) {
                     }
                 }
                 key.fill('\u0000')
-                message = "تم استيراد $done من ${uris.size}"
+                message = tr("تم استيراد $done من ${uris.size}", "Imported $done of ${uris.size}")
                 busy = false
                 refresh++
             }
@@ -178,9 +170,9 @@ private fun SirrApp(store: VaultStore) {
     }
     if (recoveryCode.isNotEmpty()) AlertDialog(
         onDismissRequest = {},
-        title = { Text("رمز الاسترداد") },
-        text = { Text("اكتبه على ورقة واحفظها، فلن يظهر مرة أخرى:\n\n$recoveryCode") },
-        confirmButton = { TextButton(onClick = { recoveryCode = "" }) { Text("حفظته") } }
+        title = { Text(tr("رمز الاسترداد", "Recovery code")) },
+        text = { Text(tr("اكتبه على ورقة واحفظها، فلن يظهر مرة أخرى:\n\n$recoveryCode", "Write it on paper and keep it, it will not be shown again:\n\n$recoveryCode")) },
+        confirmButton = { TextButton(onClick = { recoveryCode = "" }) { Text(tr("حفظته", "I saved it")) } }
     )
     val startBackup = rememberBackup(context, { sessionPassword }, { pickerOpen = it }) { message = it }
     val startMerge = rememberMerge(context, { sessionPassword }, { pickerOpen = it }, { busy = it },
@@ -195,6 +187,10 @@ private fun SirrApp(store: VaultStore) {
                 Modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                TextButton(onClick = {
+                    Lang.english = !Lang.english
+                    context.getSharedPreferences("lang", 0).edit().putBoolean("english", Lang.english).apply()
+                }) { Text(if (Lang.english) "العربية" else "English") }
                 Text("Yasser-ALhussen", style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary)
                 Text("kalimat2026go@gmail.com", style = MaterialTheme.typography.bodyMedium,
@@ -236,11 +232,11 @@ private fun SirrApp(store: VaultStore) {
                     val inList = browsing || query.isNotEmpty()
                     androidx.activity.compose.BackHandler(inList) { browsing = false; query = "" }
                     if (inList) Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { browsing = false; query = "" }) { Text("‹ رجوع") }
+                        TextButton(onClick = { browsing = false; query = "" }) { Text(tr("‹ رجوع", "‹ Back")) }
                         Text(CATEGORIES[tab].first, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground)
                         TextButton(onClick = { sort = (sort + 1) % 6 }) {
-                            Text("الفرز: " + listOf("الأحدث", "الأقدم", "الاسم ↑", "الاسم ↓", "الأكبر", "الأصغر")[sort])
+                            Text(tr("الفرز: ", "Sort: ") + listOf(tr("الأحدث", "Newest"), tr("الأقدم", "Oldest"), tr("الاسم ↑", "Name ↑"), tr("الاسم ↓", "Name ↓"), tr("الأكبر", "Largest"), tr("الأصغر", "Smallest"))[sort])
                         }
                     }
                     if (!inList) {
@@ -253,26 +249,26 @@ private fun SirrApp(store: VaultStore) {
                         color = MaterialTheme.colorScheme.onBackground)
                     if (!inList) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TrashButton(store) { refresh++ }
-                        TextButton(onClick = startMerge, enabled = !busy) { Text("استعادة نسخة احتياطية") }
+                        TextButton(onClick = startMerge, enabled = !busy) { Text(tr("استعادة نسخة احتياطية", "Restore backup")) }
                     }
-                    OutlinedTextField(query, { query = it }, placeholder = { Text("البحث في الملفات…") },
+                    OutlinedTextField(query, { query = it }, placeholder = { Text(tr("البحث في الملفات…", "Search files…")) },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { pickerOpen = true; picker.launch(arrayOf("*/*")) },
                             enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text(if (busy) "جارٍ التشفير…" else "+ إضافة ملف")
+                            Text(if (busy) tr("جارٍ التشفير…", "Encrypting…") else tr("+ إضافة ملف", "+ Add file"))
                         }
                         FilledTonalButton(onClick = startBackup, enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text("نسخ احتياطي")
+                            Text(tr("نسخ احتياطي", "Back up"))
                         }
                     }
                     TextButton(onClick = {
                         context.packageManager.setComponentEnabledSetting(launcherComponent,
                             PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
                         setShareTarget(context, true)
-                        message = "تمت استعادة أيقونة «الأدوات»"
-                    }) { Text("استعادة أيقونة التطبيق") }
+                        message = tr("تمت استعادة أيقونة «الأدوات»", "The app icon was restored")
+                    }) { Text(tr("استعادة أيقونة التطبيق", "Restore app icon")) }
                     BottomBar(
                         onHome = { browsing = false; query = ""; tab = 0 },
                         onSettings = { settings = true },
@@ -281,7 +277,7 @@ private fun SirrApp(store: VaultStore) {
                             val widgets = AppWidgetManager.getInstance(context)
                                 .getAppWidgetIds(SecretWidgetProvider.component(context))
                             if (widgets.isEmpty()) {
-                                message = "أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً"
+                                message = tr("أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً", "Add the transparent widget to your home screen first")
                             } else {
                                 lock()
                                 setShareTarget(context, false)
@@ -304,12 +300,12 @@ private fun SirrApp(store: VaultStore) {
 private fun VaultFileRow(file: File, name: String, onDelete: () -> Unit, onExport: () -> Unit) {
     ListItem(
         headlineContent = { Text(name) },
-        supportingContent = { Text("${name.substringAfterLast('.', "ملف").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}") },
+        supportingContent = { Text(tr("${name.substringAfterLast('.', "ملف").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}", "${name.substringAfterLast('.', "file").uppercase()} • ${android.text.format.Formatter.formatShortFileSize(androidx.compose.ui.platform.LocalContext.current, file.length())}")) },
         leadingContent = { Icon(Icons.Default.InsertDriveFile, null) },
         trailingContent = {
             Row {
-                IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, "فتح") }
-                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف") }
+                IconButton(onClick = onExport) { Icon(Icons.Default.Visibility, tr("فتح", "Open")) }
+                IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, tr("حذف", "Delete")) }
             }
         }
     )

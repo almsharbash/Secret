@@ -31,7 +31,7 @@ fun Reader(file: File, onTouch: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(8.dp)) {
-                TextButton(onClick = onClose) { Text("إغلاق") }
+                TextButton(onClick = onClose) { Text(tr("إغلاق", "Close")) }
                 if (file.name.endsWith(".pdf", true)) PdfPages(file, onTouch) else TextPages(file, onTouch)
             }
         }
@@ -44,7 +44,7 @@ private fun ColumnScope.PdfPages(file: File, onTouch: () -> Unit) {
         runCatching { PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) }.getOrNull()
     }
     if (renderer == null) {
-        Text("تعذر فتح ملف PDF (قد يكون تالفاً أو محمياً بكلمة مرور)")
+        Text(tr("تعذر فتح ملف PDF (قد يكون تالفاً أو محمياً بكلمة مرور)", "Could not open the PDF (damaged or password protected)"))
         return
     }
     val closed = remember(renderer) { booleanArrayOf(false) }
@@ -84,9 +84,9 @@ private fun ColumnScope.PdfPages(file: File, onTouch: () -> Unit) {
             scaleX = zoom, scaleY = zoom, translationX = move.x, translationY = move.y))
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-        TextButton(onClick = { page--; onTouch() }, enabled = page > 0) { Text("السابق") }
+        TextButton(onClick = { page--; onTouch() }, enabled = page > 0) { Text(tr("السابق", "Previous")) }
         Text("${page + 1} / $count")
-        TextButton(onClick = { page++; onTouch() }, enabled = page < count - 1) { Text("التالي") }
+        TextButton(onClick = { page++; onTouch() }, enabled = page < count - 1) { Text(tr("التالي", "Next")) }
     }
 }
 
@@ -105,11 +105,11 @@ private fun ColumnScope.TextPages(file: File, onTouch: () -> Unit) {
                     }
                 }
                 String(buffer, 0, length).lines().flatMap { if (it.isEmpty()) listOf("") else it.chunked(2000) }
-            }.getOrDefault(listOf("تعذرت قراءة الملف"))
+            }.getOrDefault(listOf(tr("تعذرت قراءة الملف", "Could not read the file")))
         }
     }
     var search by remember { mutableStateOf("") }
-    OutlinedTextField(search, { search = it; onTouch() }, placeholder = { Text("بحث في النص") },
+    OutlinedTextField(search, { search = it; onTouch() }, placeholder = { Text(tr("بحث في النص", "Search in text")) },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     val shown = if (search.isEmpty()) lines else lines.filter { it.contains(search, true) }
     val state = androidx.compose.foundation.lazy.rememberLazyListState()

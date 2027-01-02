@@ -58,9 +58,9 @@ object VaultCrypto {
 
     fun decrypt(payload: ByteArray, password: CharArray): ByteArray {
         try {
-            require(payload.size >= 48) { "ملف الخزنة غير صالح" }
+            require(payload.size >= 48) { tr("ملف الخزنة غير صالح", "Invalid vault file") }
             require(String(payload.copyOfRange(0, 4), Charsets.US_ASCII) == MAGIC) {
-                "صيغة الملف غير معروفة"
+                tr("صيغة الملف غير معروفة", "Unknown file format")
             }
             val salt = payload.copyOfRange(4, 20)
             val nonce = payload.copyOfRange(20, 32)
@@ -118,7 +118,7 @@ object VaultCrypto {
     fun decryptToFile(source: File, target: File, password: CharArray) {
         val buffer = ByteArray(BUFFER_SIZE)
         val staging = File(
-            target.parentFile ?: error("مسار التصدير غير صالح"),
+            target.parentFile ?: error(tr("مسار التصدير غير صالح", "Invalid export path")),
             ".${target.name}.decrypt-${java.util.UUID.randomUUID()}.tmp"
         )
         try {
@@ -126,7 +126,7 @@ object VaultCrypto {
                 val input = DataInputStream(raw)
                 val magic = ByteArray(4)
                 input.readFully(magic)
-                require(String(magic, Charsets.US_ASCII) == MAGIC) { "صيغة الملف غير معروفة" }
+                require(String(magic, Charsets.US_ASCII) == MAGIC) { tr("صيغة الملف غير معروفة", "Unknown file format") }
                 val salt = ByteArray(16)
                 val nonce = ByteArray(12)
                 input.readFully(salt)
@@ -158,8 +158,8 @@ object VaultCrypto {
                 }
             }
             // Publish the plaintext export only after GCM authentication succeeds.
-            check(!target.exists()) { "ملف التصدير موجود بالفعل" }
-            check(staging.renameTo(target)) { "تعذر إنهاء ملف التصدير" }
+            check(!target.exists()) { tr("ملف التصدير موجود بالفعل", "Export file already exists") }
+            check(staging.renameTo(target)) { tr("تعذر إنهاء ملف التصدير", "Could not finish the export file") }
         } catch (e: Exception) {
             throw e
         } finally {

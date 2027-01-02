@@ -15,8 +15,8 @@ class VaultStore(context: Context) {
     fun setPassword(password: CharArray) {
         val temp = File(root, ".password-check-" + UUID.randomUUID().toString() + ".tmp")
         try {
-            require(password.size >= 6) { "استخدم 6 أحرف أو أرقام على الأقل" }
-            check(!marker.exists()) { "إعداد كلمة المرور موجود بالفعل" }
+            require(password.size >= 6) { tr("استخدم 6 أحرف أو أرقام على الأقل", "Use at least 6 characters") }
+            check(!marker.exists()) { tr("إعداد كلمة المرور موجود بالفعل", "A password is already set") }
             val checkBytes = VaultCrypto.encrypt("SIRR-VAULT-OK".toByteArray(), password)
             try {
                 FileOutputStream(temp).use { output ->
@@ -26,7 +26,7 @@ class VaultStore(context: Context) {
             } finally {
                 checkBytes.fill(0)
             }
-            check(temp.renameTo(marker)) { "تعذر حفظ إعداد كلمة المرور" }
+            check(temp.renameTo(marker)) { tr("تعذر حفظ إعداد كلمة المرور", "Could not save the password setup") }
         } finally {
             temp.delete()
             password.fill('\u0000')
@@ -61,7 +61,7 @@ class VaultStore(context: Context) {
         val temp = File(root, id + ".tmp")
         try {
             VaultCrypto.saveEncrypted(input, temp, password)
-            check(temp.renameTo(target)) { "تعذر تثبيت الملف المشفر داخل الخزنة" }
+            check(temp.renameTo(target)) { tr("تعذر تثبيت الملف المشفر داخل الخزنة", "Could not store the encrypted file") }
             return id
         } catch (e: Exception) {
             temp.delete()
@@ -119,7 +119,7 @@ class VaultStore(context: Context) {
     fun exportToFile(file: File, target: File, password: CharArray) {
         try {
             require(file.parentFile?.canonicalFile == root.canonicalFile && file.isFile) {
-                "الملف غير موجود داخل الخزنة"
+                tr("الملف غير موجود داخل الخزنة", "File is not inside the vault")
             }
             target.parentFile?.mkdirs()
             VaultCrypto.decryptToFile(file, target, password)

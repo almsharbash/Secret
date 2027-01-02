@@ -79,6 +79,8 @@ private fun merge(context: Context, uri: Uri, secret: String, key: CharArray): I
             val lines = (if (mine.exists()) mine.readLines() else emptyList()) + folders.readLines()
             mine.writeText(lines.distinctBy { it.substringBefore('\t') }.joinToString("\n"))
         }
+        val favorites = File(work, "favorites.txt")
+        if (favorites.exists()) writeFavorites(context, readFavorites(context) + favorites.readLines().filter { it.isNotEmpty() })
         old.fill('\u0000')
         return added
     } finally {
@@ -106,10 +108,10 @@ fun rememberMerge(
         fun cancel() { chosen = null; secret = ""; onBusy(false) }
         AlertDialog(
             onDismissRequest = { cancel() },
-            title = { Text("استعادة الملفات") },
+            title = { Text(tr("استعادة الملفات", "Restore files")) },
             text = {
                 Column {
-                    Text("أدخل كلمة سر النسخة أو رمز استردادها. ملفاتك الحالية لن تُمسح.")
+                    Text(tr("أدخل كلمة سر النسخة أو رمز استردادها. ملفاتك الحالية لن تُمسح.", "Enter the backup password or its recovery code. Your current files will not be erased."))
                     OutlinedTextField(secret, { secret = it }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation())
                 }
@@ -121,16 +123,16 @@ fun rememberMerge(
                     chosen = null
                     secret = ""
                     if (copy == null) onBusy(false) else scope.launch {
-                        onResult("جارٍ الاستعادة، لا تغادر التطبيق…")
+                        onResult(tr("جارٍ الاستعادة، لا تغادر التطبيق…", "Restoring, do not leave the app…"))
                         val result = withContext(Dispatchers.IO) { runCatching { merge(context, uri, typed, copy) } }
                         copy.fill('\u0000')
                         onBusy(false)
                         onChanged()
-                        onResult(result.fold({ "تمت استعادة $it ملف" }, { "فشلت: تأكد من الملف وكلمة السر" }))
+                        onResult(result.fold({ tr("تمت استعادة $it ملف", "Restored $it files") }, { tr("فشلت: تأكد من الملف وكلمة السر", "Failed: check the file and the password") }))
                     }
-                }) { Text("استعادة") }
+                }) { Text(tr("استعادة", "Restore")) }
             },
-            dismissButton = { TextButton(onClick = { cancel() }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { cancel() }) { Text(tr("إلغاء", "Cancel")) } }
         )
     }
     return {

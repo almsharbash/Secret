@@ -93,7 +93,7 @@ fun FilesView(
         onBusy(true)
         scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching(block) }
-            result.onFailure { onMessage("تعذرت العملية: ${it.message}") }
+            result.onFailure { onMessage(tr("تعذرت العملية: ${it.message}", "Operation failed: ${it.message}")) }
             working = false
             onBusy(false)
         }
@@ -118,7 +118,7 @@ fun FilesView(
             val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".provider", out)
             val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(out.name))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(Intent.createChooser(view, "فتح الملف").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(view, tr("فتح الملف", "Open file")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -139,7 +139,7 @@ fun FilesView(
                     plain.delete()
                 }
             }
-            onMessage("تم إخراج ${chosen.size} ملف")
+            onMessage(tr("تم إخراج ${chosen.size} ملف", "Exported ${chosen.size} files"))
         }
         selected = emptySet()
     }
@@ -159,19 +159,17 @@ fun FilesView(
                 uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
             }
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(Intent.createChooser(send, "مشاركة").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(send, tr("مشاركة", "Share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         selected = emptySet()
     }
 
-    fun favorites() = context.getSharedPreferences("favorites", 0)
-    fun favoriteIds() = favorites().getStringSet("ids", null).orEmpty().toSet()
     fun toggleFavorite() {
         val ids = selected.map { it.name }.toSet()
-        val current = favoriteIds()
+        val current = readFavorites(context)
         val remove = current.containsAll(ids)
-        favorites().edit().putStringSet("ids", if (remove) current - ids else current + ids).apply()
-        onMessage(if (remove) "أزيل من المفضلة" else "أضيف إلى المفضلة")
+        writeFavorites(context, if (remove) current - ids else current + ids)
+        onMessage(if (remove) tr("أزيل من المفضلة", "Removed from favorites") else tr("أضيف إلى المفضلة", "Added to favorites"))
         selected = emptySet()
     }
 
@@ -184,24 +182,24 @@ fun FilesView(
             (listOf("") + names).forEach {
                 FilterChip(selected = folder == it, onClick = { folder = it; selected = emptySet() },
                     label = {
-                        Text(if (it.isEmpty()) "كل المجلدات" else "📁 $it (${files.count { f -> folders[f.name] == it }})")
+                        Text(if (it.isEmpty()) tr("كل المجلدات", "All folders") else "📁 $it (${files.count { f -> folders[f.name] == it }})")
                     })
             }
         }
-        if (folder.isNotEmpty()) TextButton(onClick = { editing = true }) { Text("تعديل اسم المجلد أو فكّه") }
+        if (folder.isNotEmpty()) TextButton(onClick = { editing = true }) { Text(tr("تعديل اسم المجلد أو فكّه", "Rename or remove folder")) }
         if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (selected.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = { selected = shown.toSet() }) { Text("الكل (${selected.size})") }
-            TextButton(onClick = { moving = true }) { Text("مجلد") }
-            TextButton(onClick = { toggleFavorite() }) { Text("★ مفضلة") }
-            TextButton(onClick = { share() }, enabled = !working) { Text("مشاركة") }
-            if (selected.size == 1) TextButton(onClick = { info = selected.first() }) { Text("معلومات") }
-            if (selected.size == 1) TextButton(onClick = { renaming = selected.first() }, enabled = !working) { Text("تسمية") }
-            TextButton(onClick = { onPicker(true); export.launch(null) }, enabled = !working) { Text("إخراج") }
-            TextButton(onClick = { deleting = true }, enabled = !working) { Text("حذف") }
-            TextButton(onClick = { selected = emptySet() }) { Text("إلغاء") }
+            TextButton(onClick = { selected = shown.toSet() }) { Text(tr("الكل (${selected.size})", "All (${selected.size})")) }
+            TextButton(onClick = { moving = true }) { Text(tr("مجلد", "Folder")) }
+            TextButton(onClick = { toggleFavorite() }) { Text(tr("★ مفضلة", "★ Favorite")) }
+            TextButton(onClick = { share() }, enabled = !working) { Text(tr("مشاركة", "Share")) }
+            if (selected.size == 1) TextButton(onClick = { info = selected.first() }) { Text(tr("معلومات", "Info")) }
+            if (selected.size == 1) TextButton(onClick = { renaming = selected.first() }, enabled = !working) { Text(tr("تسمية", "Rename")) }
+            TextButton(onClick = { onPicker(true); export.launch(null) }, enabled = !working) { Text(tr("إخراج", "Export")) }
+            TextButton(onClick = { deleting = true }, enabled = !working) { Text(tr("حذف", "Delete")) }
+            TextButton(onClick = { selected = emptySet() }) { Text(tr("إلغاء", "Cancel")) }
         }
-        if (shown.isEmpty()) Text("لا توجد ملفات", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onBackground)
+        if (shown.isEmpty()) Text(tr("لا توجد ملفات", "No files"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onBackground)
         LazyVerticalGrid(GridCells.Fixed(if (grid) 3 else 1), Modifier.weight(1f)) {
             items(shown, key = { it.name }) { file ->
                 val name = store.displayName(file)
@@ -211,8 +209,8 @@ fun FilesView(
                         val bitmap = picture(store, file, key, 512, thumbs)
                         if (bitmap != null) Image(bitmap.asImageBitmap(), name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         else Icon(Icons.Default.Image, name)
-                        if (extension(name) in media) Icon(Icons.Default.PlayCircle, "فيديو", Modifier.size(40.dp))
-                        if (file in selected) Icon(Icons.Default.CheckCircle, "محدد", Modifier.align(Alignment.TopEnd))
+                        if (extension(name) in media) Icon(Icons.Default.PlayCircle, tr("فيديو", "video"), Modifier.size(40.dp))
+                        if (file in selected) Icon(Icons.Default.CheckCircle, tr("محدد", "selected"), Modifier.align(Alignment.TopEnd))
                     }
                 } else ListItem(
                     modifier = press,
@@ -240,7 +238,7 @@ fun FilesView(
                     }
                     Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { viewing = null }) { Text("إغلاق") }
+                        TextButton(onClick = { viewing = null }) { Text(tr("إغلاق", "Close")) }
                         Text("${pager.currentPage + 1} / ${all.size}", Modifier.padding(end = 20.dp))
                     }
                 }
@@ -280,25 +278,25 @@ fun FilesView(
         var name by remember { mutableStateOf(folder) }
         AlertDialog(
             onDismissRequest = { editing = false },
-            title = { Text("المجلد") },
+            title = { Text(tr("المجلد", "Folder")) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { rename(name) }, enabled = name.isNotBlank()) { Text("حفظ الاسم") } },
-            dismissButton = { TextButton(onClick = { rename("") }) { Text("فك المجلد (تبقى الملفات)") } }
+            confirmButton = { TextButton(onClick = { rename(name) }, enabled = name.isNotBlank()) { Text(tr("حفظ الاسم", "Save name")) } },
+            dismissButton = { TextButton(onClick = { rename("") }) { Text(tr("فك المجلد (تبقى الملفات)", "Remove folder (keep files)")) } }
         )
     }
     if (moving) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { moving = false },
-            title = { Text("نقل إلى مجلد") },
+            title = { Text(tr("نقل إلى مجلد", "Move to folder")) },
             text = {
                 Column {
-                    OutlinedTextField(name, { name = it }, label = { Text("اسم مجلد جديد") }, singleLine = true)
+                    OutlinedTextField(name, { name = it }, label = { Text(tr("اسم مجلد جديد", "New folder name")) }, singleLine = true)
                     names.forEach { TextButton(onClick = { move(it) }) { Text(it) } }
-                    TextButton(onClick = { move("") }) { Text("إخراج من المجلد") }
+                    TextButton(onClick = { move("") }) { Text(tr("إخراج من المجلد", "Take out of folder")) }
                 }
             },
-            confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text("نقل") } }
+            confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text(tr("نقل", "Move")) } }
         )
     }
     reading?.let { plain ->
@@ -309,55 +307,55 @@ fun FilesView(
         val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))
         AlertDialog(
             onDismissRequest = { info = null },
-            title = { Text("معلومات الملف") },
+            title = { Text(tr("معلومات الملف", "File info")) },
             text = {
-                Text("الاسم: $name\nالنوع: ${extension(name).uppercase()}\n" +
-                    "الحجم: ${android.text.format.Formatter.formatShortFileSize(context, file.length())}\n" +
-                    "المجلد: ${folders[file.name] ?: "بدون"}\nالتاريخ: $date")
+                Text(tr("الاسم: $name\nالنوع: ${extension(name).uppercase()}\n", "Name: $name\nType: ${extension(name).uppercase()}\n") +
+                    tr("الحجم: ${android.text.format.Formatter.formatShortFileSize(context, file.length())}\n", "Size: ${android.text.format.Formatter.formatShortFileSize(context, file.length())}\n") +
+                    tr("المجلد: ${folders[file.name] ?: "بدون"}\nالتاريخ: $date", "Folder: ${folders[file.name] ?: "none"}\nDate: $date"))
             },
-            confirmButton = { TextButton(onClick = { info = null }) { Text("إغلاق") } }
+            confirmButton = { TextButton(onClick = { info = null }) { Text(tr("إغلاق", "Close")) } }
         )
     }
     renaming?.let { file ->
         var name by remember(file) { mutableStateOf(store.displayName(file).substringBeforeLast('.')) }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("إعادة تسمية") },
+            title = { Text(tr("إعادة تسمية", "Rename")) },
             text = { OutlinedTextField(name, { name = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     val renamed = store.rename(file, name)
-                    if (renamed == null) onMessage("تعذرت إعادة التسمية") else {
+                    if (renamed == null) onMessage(tr("تعذرت إعادة التسمية", "Could not rename")) else {
                         val updated = folders.toMutableMap()
                         updated.remove(file.name)?.let { updated[renamed.name] = it }
                         folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
                         folders = updated
                         thumbs.remove(file.name)
-                        if (file.name in favoriteIds())
-                            favorites().edit().putStringSet("ids", favoriteIds() - file.name + renamed.name).apply()
+                        val marked = readFavorites(context)
+                        if (file.name in marked) writeFavorites(context, marked - file.name + renamed.name)
                         selected = emptySet()
                         onChanged()
                     }
                     renaming = null
-                }) { Text("حفظ") }
+                }) { Text(tr("حفظ", "Save")) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr("إلغاء", "Cancel")) } }
         )
     }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        title = { Text("نقل ${selected.size} ملف إلى سلة المحذوفات؟") },
+        title = { Text(tr("نقل ${selected.size} ملف إلى سلة المحذوفات؟", "Move ${selected.size} files to the recycle bin?")) },
         confirmButton = {
             TextButton(onClick = {
                 val failed = selected.count { !store.trash(it) }
                 selected.forEach { thumbs.remove(it.name) }
-                onMessage(if (failed == 0) "تم الحذف" else "تعذر حذف $failed")
+                onMessage(if (failed == 0) tr("تم الحذف", "Deleted") else tr("تعذر حذف $failed", "Could not delete $failed"))
                 selected = emptySet()
                 deleting = false
                 onChanged()
-            }) { Text("حذف") }
+            }) { Text(tr("حذف", "Delete")) }
         },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("إلغاء") } }
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr("إلغاء", "Cancel")) } }
     )
 }
 
@@ -397,8 +395,8 @@ private fun Player(file: File, onStart: () -> Unit, onClose: () -> Unit, onGone:
                     TextButton(onClick = {
                         video?.let { if (it.isPlaying) it.pause() else it.start() }
                         playing = !playing
-                    }) { Text(if (playing) "إيقاف مؤقت" else "تشغيل") }
-                    TextButton(onClick = onClose) { Text("إغلاق") }
+                    }) { Text(if (playing) tr("إيقاف مؤقت", "Pause") else tr("تشغيل", "Play")) }
+                    TextButton(onClick = onClose) { Text(tr("إغلاق", "Close")) }
                 }
             }
         }
