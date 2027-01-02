@@ -26,12 +26,16 @@ import java.io.File
 
 /** In-app reader for PDF and text. The temporary plain copy is deleted on close. */
 @Composable
-fun Reader(file: File, onTouch: () -> Unit, onClose: () -> Unit) {
+fun Reader(file: File, onTouch: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
     DisposableEffect(file) { onDispose { file.delete() } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(8.dp)) {
-                TextButton(onClick = onClose) { Text(tr("إغلاق", "Close")) }
+                Row {
+                    TextButton(onClick = onClose) { Text(tr("إغلاق", "Close")) }
+                    if (!file.name.endsWith(".pdf", true) && file.length() <= 200_000)
+                        TextButton(onClick = onEdit) { Text(tr("تعديل", "Edit")) }
+                }
                 if (file.name.endsWith(".pdf", true)) PdfPages(file, onTouch) else TextPages(file, onTouch)
             }
         }
