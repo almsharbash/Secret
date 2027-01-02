@@ -77,6 +77,7 @@ fun FilesView(
     var editing by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<File?>(null) }
     var working by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<File?>(null) }
     var playing by remember { mutableStateOf<File?>(null) }
@@ -260,7 +261,6 @@ fun FilesView(
             confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text("نقل") } }
         )
     }
-    var renaming by remember { mutableStateOf<File?>(null) }
     renaming?.let { file ->
         var name by remember(file) { mutableStateOf(store.displayName(file).substringBeforeLast('.')) }
         AlertDialog(
