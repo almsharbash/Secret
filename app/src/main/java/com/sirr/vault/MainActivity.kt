@@ -44,10 +44,29 @@ class MainActivity : ComponentActivity() {
         // No screenshots and no vault preview in Recents.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         cleanupOldExports(this)
+        val launcher = ComponentName(packageName, "com.sirr.vault.LauncherAlias")
+        setShareTarget(this, packageManager.getComponentEnabledSetting(launcher) !=
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
         val store = VaultStore(this)
         setContent { SirrApp(store) }
     }
 }
+
+private fun setShareTarget(context: Context, on: Boolean) {
+    context.packageManager.setComponentEnabledSetting(
+        ComponentName(context.packageName, "com.sirr.vault.ShareAlias"),
+        if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP
+    )
+}
+
+/** Files another app sent with its Share button. Only content URIs from outside this app. */
+@Suppress("DEPRECATION")
+private fun sharedUris(context: Context, intent: Intent): List<Uri> = when (intent.action) {
+    Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+    Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+    else -> emptyList()
+}.filter { it.scheme == "content" && it.authority != context.packageName + ".provider" }
 
 internal val CATEGORIES = listOf(
     "الكل" to emptySet<String>(),
@@ -116,8 +135,7 @@ private fun SirrApp(store: VaultStore) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
-        pickerOpen = false
+    fun importUris(uris: List<Uri>) {
         val key = sessionPassword?.copyOf()
         if (uris.isNotEmpty() && key != null) {
             busy = true
@@ -140,6 +158,18 @@ private fun SirrApp(store: VaultStore) {
                 busy = false
                 refresh++
             }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        pickerOpen = false
+        importUris(uris)
+    }
+    LaunchedEffect(sessionPassword) {
+        val activity = context as MainActivity
+        val shared = sharedUris(context, activity.intent)
+        if (sessionPassword != null && shared.isNotEmpty()) {
+            activity.setIntent(Intent())
+            importUris(shared)
         }
     }
 
@@ -221,7 +251,10 @@ private fun SirrApp(store: VaultStore) {
                     }
                     if (!inList) Text(lastBackupText(context), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground)
-                    if (!inList) TrashButton(store) { refresh++ }
+                    if (!inList) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TrashButton(store) { refresh++ }
+                        TextButton(onClick = startMerge, enabled = !busy) { Text("استعادة نسخة احتياطية") }
+                    }
                     OutlinedTextField(query, { query = it }, placeholder = { Text("البحث في الملفات…") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -234,12 +267,10 @@ private fun SirrApp(store: VaultStore) {
                             Text("نسخ احتياطي")
                         }
                     }
-                    if (!inList) OutlinedButton(onClick = startMerge, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text("استعادة الملفات من نسخة احتياطية")
-                    }
                     TextButton(onClick = {
                         context.packageManager.setComponentEnabledSetting(launcherComponent,
                             PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
+                        setShareTarget(context, true)
                         message = "تمت استعادة أيقونة «الأدوات»"
                     }) { Text("استعادة أيقونة التطبيق") }
                     BottomBar(
@@ -253,6 +284,7 @@ private fun SirrApp(store: VaultStore) {
                                 message = "أضف أداة «مساحة شفافة» إلى الشاشة الرئيسية أولاً"
                             } else {
                                 lock()
+                                setShareTarget(context, false)
                                 File(context.cacheDir, "exports").listFiles()?.forEach { it.delete() }
                                 context.packageManager.setComponentEnabledSetting(launcherComponent,
                                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)

@@ -79,6 +79,7 @@ fun FilesView(
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<File?>(null) }
     var reading by remember { mutableStateOf<File?>(null) }
+    var info by remember { mutableStateOf<File?>(null) }
     var working by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<File?>(null) }
     var playing by remember { mutableStateOf<File?>(null) }
@@ -143,6 +144,37 @@ fun FilesView(
         selected = emptySet()
     }
 
+    fun share() {
+        val chosen = selected.toList()
+        val copy = key.copyOf()
+        background {
+            val uris = ArrayList(chosen.map {
+                androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".provider",
+                    decrypt(context, store, it, copy))
+            })
+            val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                .setType(mime(store.displayName(chosen[0])))
+            else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
+            send.clipData = android.content.ClipData.newRawUri("", uris[0]).apply {
+                uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) }
+            }
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, "مشاركة").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        selected = emptySet()
+    }
+
+    fun favorites() = context.getSharedPreferences("favorites", 0)
+    fun favoriteIds() = favorites().getStringSet("ids", null).orEmpty().toSet()
+    fun toggleFavorite() {
+        val ids = selected.map { it.name }.toSet()
+        val current = favoriteIds()
+        val remove = current.containsAll(ids)
+        favorites().edit().putStringSet("ids", if (remove) current - ids else current + ids).apply()
+        onMessage(if (remove) "أزيل من المفضلة" else "أضيف إلى المفضلة")
+        selected = emptySet()
+    }
+
     fun tap(file: File) {
         if (selected.isEmpty()) open(file) else selected = if (file in selected) selected - file else selected + file
     }
@@ -161,6 +193,9 @@ fun FilesView(
         if (selected.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { selected = shown.toSet() }) { Text("الكل (${selected.size})") }
             TextButton(onClick = { moving = true }) { Text("مجلد") }
+            TextButton(onClick = { toggleFavorite() }) { Text("★ مفضلة") }
+            TextButton(onClick = { share() }, enabled = !working) { Text("مشاركة") }
+            if (selected.size == 1) TextButton(onClick = { info = selected.first() }) { Text("معلومات") }
             if (selected.size == 1) TextButton(onClick = { renaming = selected.first() }, enabled = !working) { Text("تسمية") }
             TextButton(onClick = { onPicker(true); export.launch(null) }, enabled = !working) { Text("إخراج") }
             TextButton(onClick = { deleting = true }, enabled = !working) { Text("حذف") }
@@ -269,6 +304,20 @@ fun FilesView(
     reading?.let { plain ->
         Reader(plain, { touched() }) { plain.delete(); reading = null }
     }
+    info?.let { file ->
+        val name = store.displayName(file)
+        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))
+        AlertDialog(
+            onDismissRequest = { info = null },
+            title = { Text("معلومات الملف") },
+            text = {
+                Text("الاسم: $name\nالنوع: ${extension(name).uppercase()}\n" +
+                    "الحجم: ${android.text.format.Formatter.formatShortFileSize(context, file.length())}\n" +
+                    "المجلد: ${folders[file.name] ?: "بدون"}\nالتاريخ: $date")
+            },
+            confirmButton = { TextButton(onClick = { info = null }) { Text("إغلاق") } }
+        )
+    }
     renaming?.let { file ->
         var name by remember(file) { mutableStateOf(store.displayName(file).substringBeforeLast('.')) }
         AlertDialog(
@@ -284,6 +333,8 @@ fun FilesView(
                         folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
                         folders = updated
                         thumbs.remove(file.name)
+                        if (file.name in favoriteIds())
+                            favorites().edit().putStringSet("ids", favoriteIds() - file.name + renamed.name).apply()
                         selected = emptySet()
                         onChanged()
                     }
