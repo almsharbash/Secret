@@ -79,6 +79,7 @@ fun FilesView(
     var deleting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<File?>(null) }
     var reading by remember { mutableStateOf<File?>(null) }
+    var zipped by remember { mutableStateOf<File?>(null) }
     var info by remember { mutableStateOf<File?>(null) }
     var working by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<File?>(null) }
@@ -107,6 +108,10 @@ fun FilesView(
         val copy = key.copyOf()
         if (extension(store.displayName(file)) in setOf("pdf", "txt", "csv", "md", "log", "json", "xml")) {
             background { reading = decrypt(context, store, file, copy) }
+            return
+        }
+        if (extension(store.displayName(file)) == "zip") {
+            background { zipped = decrypt(context, store, file, copy) }
             return
         }
         if (extension(store.displayName(file)) in media) {
@@ -236,7 +241,7 @@ fun FilesView(
                             else CircularProgressIndicator()
                         }
                     }
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalArrangement = Arrangement.SpaceBetween,
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 56.dp), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { viewing = null }) { Text(tr("إغلاق", "Close")) }
                         Text("${pager.currentPage + 1} / ${all.size}", Modifier.padding(end = 20.dp))
@@ -298,6 +303,30 @@ fun FilesView(
             },
             confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text(tr("نقل", "Move")) } }
         )
+    }
+    zipped?.let { plain ->
+        ZipViewer(plain, onClose = { zipped = null }) { names ->
+            zipped = null
+            val copy = key.copyOf()
+            background {
+                try {
+                    var done = 0
+                    java.util.zip.ZipFile(plain).use { zip ->
+                        names.forEach { name ->
+                            val entry = zip.getEntry(name)
+                            if (entry != null && runCatching {
+                                    zip.getInputStream(entry).use { store.importFile(name.substringAfterLast('/'), it, copy.copyOf()) }
+                                }.isSuccess) done++
+                        }
+                    }
+                    onMessage(tr("استُخرج $done من ${names.size}", "Extracted $done of ${names.size}"))
+                    onChanged()
+                } finally {
+                    copy.fill('\u0000')
+                    plain.delete()
+                }
+            }
+        }
     }
     reading?.let { plain ->
         Reader(plain, { touched() }) { plain.delete(); reading = null }
