@@ -105,6 +105,8 @@ private fun SirrApp(store: VaultStore) {
     // Remove plaintext left behind if the process died while drawing a thumbnail.
     remember { File(context.cacheDir, "thumbs").deleteRecursively() }
     var pickerOpen by remember { mutableStateOf(false) }
+    var originals by remember { mutableStateOf(emptyList<Uri>()) }
+    var screenLock by remember { mutableStateOf(guard.getBoolean("screenLock", false)) }
     val keys = remember { KeyVault(context, store) }
     var recoveryCode by remember { mutableStateOf("") }
     var settings by remember { mutableStateOf(false) }
@@ -127,13 +129,24 @@ private fun SirrApp(store: VaultStore) {
         manager.appTasks.forEach { it.setExcludeFromRecents(sessionPassword == null) }
     }
 
-    fun importUris(uris: List<Uri>) {
+    // Optional: sign out when the screen turns off.
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (guard.getBoolean("screenLock", false)) lock()
+            }
+        }
+        context.registerReceiver(receiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF))
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    fun importUris(uris: List<Uri>, offerDelete: Boolean = false) {
         val key = sessionPassword?.copyOf()
         if (uris.isNotEmpty() && key != null) {
             busy = true
             scope.launch {
-                val done = withContext(Dispatchers.IO) {
-                    uris.count { uri ->
+                val imported = withContext(Dispatchers.IO) {
+                    uris.filter { uri ->
                         runCatching {
                             val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                                 val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
@@ -146,6 +159,8 @@ private fun SirrApp(store: VaultStore) {
                     }
                 }
                 key.fill('\u0000')
+                val done = imported.size
+                if (offerDelete) originals = imported
                 message = tr("تم استيراد $done من ${uris.size}", "Imported $done of ${uris.size}")
                 busy = false
                 refresh++
@@ -154,7 +169,7 @@ private fun SirrApp(store: VaultStore) {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         pickerOpen = false
-        importUris(uris)
+        importUris(uris, offerDelete = true)
     }
     LaunchedEffect(sessionPassword) {
         val activity = context as MainActivity
@@ -165,6 +180,28 @@ private fun SirrApp(store: VaultStore) {
         }
     }
 
+    if (originals.isNotEmpty() && sessionPassword != null) AlertDialog(
+        onDismissRequest = { originals = emptyList() },
+        title = { Text(tr("حذف الأصل؟", "Delete the originals?")) },
+        text = { Text(tr("أضيف ${originals.size} ملف إلى الخزنة. هل تحذف النسخ الأصلية من الهاتف؟ الحذف نهائي.",
+            "${originals.size} files were added to the vault. Delete the originals from the phone? This is permanent.")) },
+        confirmButton = {
+            TextButton(onClick = {
+                val chosen = originals
+                originals = emptyList()
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) {
+                        chosen.count { uri ->
+                            runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                                .getOrDefault(false)
+                        }
+                    }
+                    message = tr("حُذف $deleted من ${chosen.size} من الأصول", "Deleted $deleted of ${chosen.size} originals")
+                }
+            }) { Text(tr("حذف الأصل", "Delete")) }
+        },
+        dismissButton = { TextButton(onClick = { originals = emptyList() }) { Text(tr("إبقاء", "Keep")) } }
+    )
     if (settings) sessionPassword?.let { key ->
         SettingsDialog(keys, key, { recoveryCode = it; settings = false }) { settings = false }
     }
@@ -247,6 +284,11 @@ private fun SirrApp(store: VaultStore) {
                     }
                     if (!inList) Text(lastBackupText(context), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground)
+                    if (!inList) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("قفل عند إطفاء الشاشة", "Lock when screen turns off"), Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onBackground)
+                        Switch(screenLock, { screenLock = it; guard.edit().putBoolean("screenLock", it).apply() })
+                    }
                     if (!inList) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         TrashButton(store) { refresh++ }
                         TextButton(onClick = startMerge, enabled = !busy) { Text(tr("استعادة نسخة احتياطية", "Restore backup")) }
