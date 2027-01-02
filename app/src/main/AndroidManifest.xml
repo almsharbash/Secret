@@ -45,6 +45,20 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:excludeFromRecents="true" />
+        <!-- Disabled until the app enables it, so a hidden vault never appears in share sheets. -->
+        <activity-alias
+            android:name=".ShareAlias"
+            android:targetActivity=".MainActivity"
+            android:label="@string/app_name"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
         <activity-alias
             android:name=".LauncherAlias"
             android:targetActivity=".MainActivity"
