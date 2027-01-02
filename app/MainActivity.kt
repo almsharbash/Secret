@@ -195,8 +195,11 @@ private fun SirrApp(store: VaultStore) {
                             (extensions.isEmpty() || n.substringAfterLast('.', "").lowercase() in extensions)
                     }.let { list ->
                         when (sort) {
-                            1 -> list.sortedBy { store.displayName(it).lowercase() }
-                            2 -> list.sortedByDescending { it.length() }
+                            1 -> list.reversed()
+                            2 -> list.sortedBy { store.displayName(it).lowercase() }
+                            3 -> list.sortedByDescending { store.displayName(it).lowercase() }
+                            4 -> list.sortedByDescending { it.length() }
+                            5 -> list.sortedBy { it.length() }
                             else -> list
                         }
                     }
@@ -206,8 +209,8 @@ private fun SirrApp(store: VaultStore) {
                         TextButton(onClick = { browsing = false; query = "" }) { Text("‹ رجوع") }
                         Text(CATEGORIES[tab].first, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground)
-                        TextButton(onClick = { sort = (sort + 1) % 3 }) {
-                            Text("الفرز: " + listOf("الأحدث", "الاسم", "الحجم")[sort])
+                        TextButton(onClick = { sort = (sort + 1) % 6 }) {
+                            Text("الفرز: " + listOf("الأحدث", "الأقدم", "الاسم ↑", "الاسم ↓", "الأكبر", "الأصغر")[sort])
                         }
                     }
                     if (!inList) {
@@ -218,6 +221,7 @@ private fun SirrApp(store: VaultStore) {
                     }
                     if (!inList) Text(lastBackupText(context), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onBackground)
+                    if (!inList) TrashButton(store) { refresh++ }
                     OutlinedTextField(query, { query = it }, placeholder = { Text("البحث في الملفات…") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         singleLine = true, modifier = Modifier.fillMaxWidth())

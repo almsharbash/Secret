@@ -155,6 +155,7 @@ fun FilesView(
         if (selected.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { selected = shown.toSet() }) { Text("الكل (${selected.size})") }
             TextButton(onClick = { moving = true }) { Text("مجلد") }
+            if (selected.size == 1) TextButton(onClick = { renaming = selected.first() }, enabled = !working) { Text("تسمية") }
             TextButton(onClick = { onPicker(true); export.launch(null) }, enabled = !working) { Text("إخراج") }
             TextButton(onClick = { deleting = true }, enabled = !working) { Text("حذف") }
             TextButton(onClick = { selected = emptySet() }) { Text("إلغاء") }
@@ -259,12 +260,37 @@ fun FilesView(
             confirmButton = { TextButton(onClick = { move(name) }, enabled = name.isNotBlank()) { Text("نقل") } }
         )
     }
+    var renaming by remember { mutableStateOf<File?>(null) }
+    renaming?.let { file ->
+        var name by remember(file) { mutableStateOf(store.displayName(file).substringBeforeLast('.')) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("إعادة تسمية") },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val renamed = store.rename(file, name)
+                    if (renamed == null) onMessage("تعذرت إعادة التسمية") else {
+                        val updated = folders.toMutableMap()
+                        updated.remove(file.name)?.let { updated[renamed.name] = it }
+                        folderFile(context).writeText(updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+                        folders = updated
+                        thumbs.remove(file.name)
+                        selected = emptySet()
+                        onChanged()
+                    }
+                    renaming = null
+                }) { Text("حفظ") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("إلغاء") } }
+        )
+    }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        title = { Text("حذف ${selected.size} ملف نهائياً؟") },
+        title = { Text("نقل ${selected.size} ملف إلى سلة المحذوفات؟") },
         confirmButton = {
             TextButton(onClick = {
-                val failed = selected.count { !store.remove(it) }
+                val failed = selected.count { !store.trash(it) }
                 selected.forEach { thumbs.remove(it.name) }
                 onMessage(if (failed == 0) "تم الحذف" else "تعذر حذف $failed")
                 selected = emptySet()
